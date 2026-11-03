@@ -18,6 +18,7 @@ from mm_gateway.core.exceptions import ProviderNotConfiguredError, ProviderReque
 from mm_gateway.providers import volcengine as volc_mod
 from mm_gateway.providers.volcengine import VolcengineProvider
 from mm_gateway.schemas.image import UnifiedImageRequest
+from mm_gateway.schemas.image import image_part as image_image_part
 from mm_gateway.schemas.image import text_part as image_text_part
 from mm_gateway.schemas.video import (
     UnifiedVideoRequest,
@@ -141,6 +142,26 @@ def test_image_generate_maps_params_and_response(provider: VolcengineProvider) -
     assert kw["prompt"] == "a cat"
     assert kw["size"] == "1024x1024"
     assert kw["seed"] == 7 and kw["guidance_scale"] == 2.5 and kw["watermark"] is True
+
+
+def test_image_forwards_url_and_inline_references(provider: VolcengineProvider) -> None:
+    """An inline reference must reach the model: dropping it silently draws from the prompt alone."""
+    request = UnifiedImageRequest(
+        model="doubao-seedream-5.0-pro",
+        content=[
+            image_text_part("draw it again"),
+            image_image_part("https://example.test/one.png"),
+            image_image_part(data="AAAA", mime_type="image/jpeg"),
+            image_image_part(data="BBBB"),
+        ],
+    )
+    task = asyncio.run(provider.create_image_task(request))
+    asyncio.run(provider.get_image_task(task.task_id))
+    assert provider._ark.image_calls[-1]["image"] == [
+        "https://example.test/one.png",
+        "data:image/jpeg;base64,AAAA",
+        "data:image/png;base64,BBBB",
+    ]
 
 
 def test_image_propagates_sdk_error(provider: VolcengineProvider) -> None:

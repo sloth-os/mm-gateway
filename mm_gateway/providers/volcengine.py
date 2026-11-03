@@ -106,7 +106,9 @@ class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         if request.watermark is not None:
             kwargs["watermark"] = request.watermark
         if request.input_images():
-            kwargs["image"] = [i.url for i in request.input_images() if i.url]
+            kwargs["image"] = [
+                i.url or f"data:{i.mime_type or 'image/png'};base64,{i.data}" for i in request.input_images()
+            ]
         kwargs.update(request.extra)
 
         try:
