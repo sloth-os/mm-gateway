@@ -1380,37 +1380,7 @@ export interface components {
             usage: components["schemas"]["UsageResponse"];
         };
         /** ManagementConfig */
-        "ManagementConfig-Input": {
-            /** Backends */
-            backends?: components["schemas"]["ManagedBackend"][];
-            /**
-             * Budget Allow Unpriced
-             * @default false
-             */
-            budget_allow_unpriced: boolean;
-            /** Catalog Models */
-            catalog_models?: {
-                [key: string]: unknown;
-            };
-            /** Keys */
-            keys?: components["schemas"]["ManagedKey"][];
-            /** Outbound Proxy */
-            outbound_proxy?: string | null;
-            /** Proxies */
-            proxies?: components["schemas"]["ManagedProxy"][];
-            /**
-             * Routing Default Optimize
-             * @default balanced
-             * @enum {string}
-             */
-            routing_default_optimize: "balanced" | "cost" | "latency";
-            /** Routing Profiles */
-            routing_profiles?: {
-                [key: string]: components["schemas"]["ManagedRoutingProfile"];
-            };
-        };
-        /** ManagementConfig */
-        "ManagementConfig-Output": {
+        ManagementConfig: {
             /** Backends */
             backends?: components["schemas"]["ManagedBackend"][];
             /**
@@ -1441,7 +1411,7 @@ export interface components {
         };
         /** ManagementConfigResponse */
         ManagementConfigResponse: {
-            config: components["schemas"]["ManagementConfig-Output"];
+            config: components["schemas"]["ManagementConfig"];
             /** Persistent */
             persistent: boolean;
             /** Revision */
@@ -2047,6 +2017,23 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * RoutingAdjustment
+         * @description What the backend that served a task could not carry as asked (docs/design/unification.md#best-effort).
+         */
+        RoutingAdjustment: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "merged" | "translated" | "dropped";
+            /** Detail */
+            detail?: string | null;
+            /** Parameter */
+            parameter: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * RoutingDirective
          * @description Steer auto mode: policy, ordering, cost ceiling, fallbacks and budget scope.
          *
@@ -2080,6 +2067,8 @@ export interface components {
          * @description How auto mode served a task (docs/design/auto-mode.md#fallbacks).
          */
         RoutingInfo: {
+            /** Adjustments */
+            adjustments?: components["schemas"]["RoutingAdjustment"][];
             /**
              * Attempts
              * @default 1
@@ -4283,7 +4272,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ManagementConfig-Input"];
+                "application/json": components["schemas"]["ManagementConfig"];
             };
         };
         responses: {

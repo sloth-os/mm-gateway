@@ -6,7 +6,7 @@ import { MetaApi } from "@sloth-os/mm-gateway-ts";
 import type { components } from "./schema";
 
 type Schema = components["schemas"];
-export type Config = Schema["ManagementConfig-Input"];
+export type Config = Schema["ManagementConfig"];
 export type ConfigResponse = Schema["ManagementConfigResponse"];
 export type Status = Schema["ManagementStatus"];
 export type Metrics = Schema["ManagementMetrics"];
