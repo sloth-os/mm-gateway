@@ -66,7 +66,7 @@ class OpenRouterProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
     async def _generate_image(self, request: UnifiedImageRequest) -> UnifiedImageResponse:
         body = _image_body(request)
         result = await request_json(self._client, "POST", "/images", provider="openrouter", json=body)
-        data = [ImageData(b64_json=d.get("b64_json"), media_type=d.get("media_type"))
+        data = [ImageData(url=d.get("url"), b64_json=d.get("b64_json"), media_type=d.get("media_type"))
                 for d in (result.get("data") or [])]
         usage = None
         if result.get("usage"):

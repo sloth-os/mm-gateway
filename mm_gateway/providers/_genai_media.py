@@ -26,7 +26,7 @@ import httpx
 from google.genai import types
 
 from mm_gateway.core.exceptions import ProviderRequestError
-from mm_gateway.providers._dimensions import aspect_ratio, video_resolution
+from mm_gateway.providers._dimensions import aspect_ratio, image_resolution, video_resolution
 from mm_gateway.providers._http import proxy_kwargs
 from mm_gateway.schemas.image import (
     ImageData,
@@ -83,6 +83,12 @@ class GenaiImageVideoMixin:
             cfg_fields["guidance_scale"] = request.guidance_scale
         if request.output_format:
             cfg_fields["output_mime_type"] = f"image/{request.output_format}"
+        if request.output_compression is not None:
+            cfg_fields["output_compression_quality"] = request.output_compression
+        if request.watermark is not None:
+            cfg_fields["add_watermark"] = request.watermark
+        if size := request.resolution or (image_resolution(request) if request.width else None):
+            cfg_fields["image_size"] = size.strip().upper()
         cfg_fields.update(request.extra)
         config = types.GenerateImagesConfig(**cfg_fields)
 
@@ -103,10 +109,16 @@ class GenaiImageVideoMixin:
         image_config = types.ImageConfig()
         if ratio := aspect_ratio(request):
             image_config.aspect_ratio = ratio
-        if request.resolution:
+        if size := request.resolution or (image_resolution(request) if request.width else None):
             # Gemini 3 image sizes are uppercase tokens (1K, 2K, 4K); lowercase ones are rejected.
-            image_config.image_size = request.resolution.strip().upper()
-        config = types.GenerateContentConfig(response_modalities=["IMAGE"], image_config=image_config)
+            image_config.image_size = size.strip().upper()
+        if self.name == "vertex":
+            # The Gemini API's SDK raises on these
+            if request.output_format:
+                image_config.output_mime_type = f"image/{request.output_format}"
+            if request.output_compression is not None:
+                image_config.output_compression_quality = request.output_compression
+        config = types.GenerateContentConfig(response_modalities=["IMAGE"], image_config=image_config, seed=request.seed)
         # The input images (references to edit or compose; up to 14 on Gemini 3) follow the prompt.
         images = [_content_image(p) for p in request.input_images()]
         contents: Any = [request.prompt() or "", *images] if images else request.prompt() or ""
@@ -162,12 +174,18 @@ class GenaiImageVideoMixin:
             cfg["resolution"] = resolution
         if request.duration is not None:
             cfg["duration_seconds"] = int(request.duration)
-        if request.seed is not None:
-            cfg["seed"] = request.seed
-        if request.generate_audio is not None:
-            cfg["generate_audio"] = request.generate_audio
         if request.negative_prompt:
             cfg["negative_prompt"] = request.negative_prompt
+        if request.prompt_extend is not None:
+            cfg["enhance_prompt"] = request.prompt_extend
+        if self.name == "vertex":
+            # The Gemini API's SDK raises on these: best_effort.py says what it can of them in the prompt
+            if request.seed is not None:
+                cfg["seed"] = request.seed
+            if request.generate_audio is not None:
+                cfg["generate_audio"] = request.generate_audio
+            if request.fps is not None:
+                cfg["fps"] = request.fps
         if request.last_image():
             cfg["last_frame"] = await self._video_image(request.last_image())
         if references := request.reference_images():
@@ -201,13 +219,24 @@ class GenaiImageVideoMixin:
             raise ProviderRequestError(f"{self.name} video poll failed: {exc}", provider=self.name) from exc
         status: str = "running" if not op.done else "succeeded"
         task = UnifiedVideoTask(task_id=task_id, provider=self.name, model="", status=status)  # type: ignore[arg-type]
-        if op.done and op.response and getattr(op.response, "generated_videos", None):
-            urls: list[str] = []
-            for v in op.response.generated_videos:
-                if v.video and v.video.uri:
-                    urls.append(v.video.uri)
-            task.video_urls = urls
-        elif op.done and getattr(op, "error", None):
+        if not op.done:
+            return task
+        if getattr(op, "error", None):
             task.status = "failed"
             task.error = str(op.error)
+            return task
+        response = op.response
+        urls: list[str] = []
+        for v in (getattr(response, "generated_videos", None) or []):
+            if v.video and v.video.uri:
+                urls.append(v.video.uri)
+            elif v.video and v.video.video_bytes:
+                # Vertex returns the video itself unless it is told where to store it
+                mime = v.video.mime_type or "video/mp4"
+                urls.append(f"data:{mime};base64,{base64.b64encode(v.video.video_bytes).decode()}")
+        task.video_urls = urls
+        if not urls:
+            task.status = "failed"
+            reasons = getattr(response, "rai_media_filtered_reasons", None)
+            task.error = f"filtered: {'; '.join(reasons)}" if reasons else "the provider finished with no video"
         return task

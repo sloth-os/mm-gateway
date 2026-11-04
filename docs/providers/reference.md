@@ -40,8 +40,8 @@ any explicit proxy — HTTP or SOCKS — through `aiohttp-socks`. See the README
     ([deprecations](https://developers.openai.com/api/docs/deprecations)).
   - GPT-image models **always** return `data[].b64_json`; `dall-e-2/3` return `data[].url` (default) or `b64_json`.
   - `response.data[i].b64_json | .url`; `usage` only for gpt-image.
-- **Edit**: `client.images.edit(image=<file>, mask=, model, prompt, ...)` — multipart.
-- **Video (Sora)**: `client.videos.create(model, prompt, seconds="4|8|12", size, input_reference=)` → `Video{id,status,progress}`. Poll `client.videos.retrieve(id)` until `completed`/`failed`, then `client.videos.download_content(id)` → MP4 bytes.
+- **Edit**: `client.images.edit(image=<file>, mask=, model, prompt, ...)` — multipart. The gateway uses it for any image request with input images (uploaded as files, a URL fetched through the outbound proxy).
+- **Video (Sora)**: `client.videos.create(model, prompt, seconds="4|8|12", size, input_reference=<file>)` → `Video{id,status,progress}`. Poll `client.videos.retrieve(id)` until `completed`/`failed`, then `client.videos.download_content(id)` → MP4 bytes.
   - Models: `sora-2`, `sora-2-pro` — the Videos API was removed on 2026-09-24 (retired in the catalogue).
 
 ## google-genai — `google-genai` v2.19.0
@@ -286,7 +286,7 @@ differs.
 
 - **Client**: prefer REST `https://api.stability.ai/v2beta/...` via httpx (env `STABILITY_API_KEY`).
 - **Sync vs async URL**: two `httpx.AsyncClient` instances — image (SD3/SDXL/Core/Ultra) on `base_url` (the `STABILITY_IMAGE_BASE_URL` sync endpoint) and video (SVD) on `backend.extra["video_base_url"]` (the `STABILITY_VIDEO_BASE_URL` async endpoint, set by `config.py` when it differs from the image one). For the real api.stability.ai both share one host, so the two clients collapse unless an operator pins them apart.
-- **Image**: `POST /v2beta/stable-image/generate/sd3` (multipart: `prompt`, `model`, `seed`, `aspect_ratio`, `output_format`). Models: `sd3.5-large`, `sd3.5-large-turbo`, `sd3.5-medium`, `sd3.5-flash`, `stable-image-core`, `stable-image-ultra`, `sdxl`. Returns `image` (base64) + `finish_reason`.
+- **Image**: `POST /v2beta/stable-image/generate/sd3` (multipart: `prompt`, `model`, `seed`, `aspect_ratio`, `output_format`, `style_preset`; with an input image `image`, `mode=image-to-image` and `strength`, 0.6 unless asked). Models: `sd3.5-large`, `sd3.5-large-turbo`, `sd3.5-medium`, `sd3.5-flash`, `stable-image-core`, `stable-image-ultra`, `sdxl`. Returns `image` (base64) + `finish_reason`.
 - **Video (SVD)**: `POST /v2beta/stable-video-generation` (multipart: `image`, `motion_bucket_id`, `fps`, `seed`). Async seed → poll for result (raw MP4 bytes). Stability discontinued this API on 2025-07-24, so the SVD models are retired in the catalogue ([release notes](https://docs.stability.ai/release-notes)).
 
 ## elevenlabs — `elevenlabs` v2.62.0 (SDK)

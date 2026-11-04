@@ -32,16 +32,20 @@ class Adjustment:
 # durations are not listed: every family takes them in some form, and out-of-range values are translated below.
 BEST_EFFORT_NATIVE: dict[str, dict[str, frozenset[str]]] = {
     "image": {
-        "seedream": frozenset({"seed", "guidance_scale", "watermark", "response_format", "input_images"}),
+        "seedream": frozenset({"seed", "guidance_scale", "watermark", "response_format", "output_format",
+                               "input_images"}),
         "dashscope-generation": frozenset({"negative_prompt", "n", "seed", "watermark", "input_images"}),
-        "dashscope-synthesis": frozenset({"negative_prompt", "n", "seed"}),
-        "openai": frozenset({"n", "quality", "style", "response_format", "output_format", "background"}),
-        "imagen": frozenset({"negative_prompt", "n", "seed", "guidance_scale", "output_format"}),
-        "gemini": frozenset({"input_images"}),
+        "dashscope-synthesis": frozenset({"negative_prompt", "n", "seed", "watermark", "input_images"}),
+        "openai": frozenset({"n", "quality", "style", "response_format", "output_format", "output_compression",
+                             "background", "input_images"}),
+        "imagen": frozenset({"negative_prompt", "n", "seed", "guidance_scale", "output_format", "output_compression",
+                             "watermark"}),
+        "gemini": frozenset({"input_images", "seed"}),
+        "gemini-vertex": frozenset({"input_images", "seed", "output_format", "output_compression"}),
         "xai": frozenset({"n", "response_format"}),
         "flux": frozenset({"input_images"}),
         "stability": frozenset({"negative_prompt", "style", "seed", "guidance_scale", "num_inference_steps",
-                                "response_format", "output_format"}),
+                                "response_format", "output_format", "strength", "input_images"}),
         "openrouter": frozenset({"n", "quality", "seed", "output_format", "output_compression", "background",
                                  "input_images"}),
     },
@@ -51,9 +55,10 @@ BEST_EFFORT_NATIVE: dict[str, dict[str, frozenset[str]]] = {
         "wan3": frozenset({"seed", "generate_audio", "watermark", "prompt_extend"}),
         "happyhorse": frozenset({"seed", "watermark"}),
         "wan2.7-i2v": frozenset({"negative_prompt", "seed", "watermark", "prompt_extend"}),
-        "dashscope-sdk": frozenset({"negative_prompt", "seed", "prompt_extend"}),
+        "dashscope-sdk": frozenset({"negative_prompt", "seed", "prompt_extend", "watermark"}),
         "sora": frozenset(),
-        "veo": frozenset({"negative_prompt", "seed", "generate_audio"}),
+        "veo-vertex": frozenset({"negative_prompt", "seed", "generate_audio", "prompt_extend", "fps"}),
+        "veo-gemini": frozenset({"negative_prompt", "prompt_extend"}),
         "omni": frozenset(),
         "xai": frozenset({"generate_audio"}),
         "svd": frozenset({"seed", "guidance_scale", "motion_intensity", "output_format"}),
@@ -88,7 +93,9 @@ def family_of(provider: str | None, model: str | None, modality: str) -> str | N
 
             return "dashscope-generation" if DashScopeProvider._is_generation_model(model) else "dashscope-synthesis"
         if provider in ("google", "vertex"):
-            return "imagen" if model.startswith("imagen") else "gemini"
+            if model.startswith("imagen"):
+                return "imagen"
+            return "gemini-vertex" if provider == "vertex" else "gemini"
     elif modality == "video":
         if provider == "volcengine":
             return "seedance"
@@ -101,7 +108,9 @@ def family_of(provider: str | None, model: str | None, modality: str) -> str | N
         if provider == "openai":
             return "sora"
         if provider in ("google", "vertex"):
-            return "omni" if model.startswith("gemini-omni") else "veo"
+            if model.startswith("gemini-omni"):
+                return "omni"
+            return "veo-vertex" if provider == "vertex" else "veo-gemini"
         if provider == "stability":
             return "svd"
     elif modality == "music":
@@ -230,9 +239,20 @@ def adapt_request(request: Any, provider: str | None, modality: str, limits: Any
     prompt = request.prompt() or ""
     updates: dict[str, Any] = {}
     out: list[Adjustment] = []
+    # An output count the backend has no field for: run it that many times and merge what comes back
+    if modality == "image" and "n" not in native and (request.n or 1) > 1:
+        updates.update(n=None, fan_out=request.n)
+        out.append(Adjustment("n", "translated", f"{request.n} generations, merged"))
+    # A count of frames the backend has no field for: the seconds they last, when the frame rate is known
+    if modality == "video" and "frame_count" not in native and request.frame_count and request.duration is None:
+        fps = request.fps or limits.max_fps
+        if fps:
+            request = request.model_copy(update={"duration": round(request.frame_count / fps, 2), "frame_count": None})
+            updates.update(duration=request.duration, frame_count=None)
+            out.append(Adjustment("frame_count", "translated", f"{request.duration:g} s at {fps} fps"))
     sentences: list[tuple[str, str]] = []
     for parameter in _PARAMETERS[modality]:
-        value = getattr(request, parameter.field, None)
+        value = updates.get(parameter.field, getattr(request, parameter.field, None))
         if value is None or parameter.field in native or value in parameter.asks_nothing:
             continue
         words = parameter.words

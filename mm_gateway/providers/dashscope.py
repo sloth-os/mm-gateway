@@ -468,6 +468,8 @@ def wan3_body(request: UnifiedVideoRequest) -> dict[str, Any]:
             counts[ref["type"]] = counts.get(ref["type"], 0) + 1
             if counts[ref["type"]] <= _WAN3_MAX[ref["type"]]:
                 media.append(ref)
+        if len(media) < len(references):
+            log.info("dashscope_wan3_references_capped", asked=len(references), kept=len(media), model=request.model)
     parameters: dict[str, Any] = {}
     if resolution := _wan3_resolution(request):
         parameters["resolution"] = resolution
@@ -500,11 +502,13 @@ def happyhorse_body(request: UnifiedVideoRequest) -> dict[str, Any]:
     model = request.model.lower()
     images = [p.root.image_url.url for p in request.content if isinstance(p.root, VideoImagePart)]
     media: list[dict[str, str]] = []
-    if model.endswith("-i2v") and (first := request.first_image()):
+    if model.endswith("-i2v") and (first := request.only_image()):
         media = [{"type": "first_frame", "url": first}]
     elif model.endswith("-r2v"):
         # Every image of a reference-to-video request is a reference, cited in the prompt as [Image N].
         media = [{"type": "reference_image", "url": url} for url in images[:_HAPPYHORSE_MAX_REFERENCES]]
+        if len(images) > _HAPPYHORSE_MAX_REFERENCES:
+            log.info("dashscope_happyhorse_references_capped", asked=len(images), kept=_HAPPYHORSE_MAX_REFERENCES)
     parameters = _native_parameters(request, HAPPYHORSE_MIN_DURATION, HAPPYHORSE_MAX_DURATION)
     if not model.endswith("-i2v") and (ratio := aspect_ratio(request)) in _HAPPYHORSE_RATIOS:
         parameters["ratio"] = ratio
@@ -529,6 +533,8 @@ def wan27_i2v_body(request: UnifiedVideoRequest) -> dict[str, Any]:
             media.append({"type": role, "url": url})
     if audios := request.reference_audios():
         media.append({"type": "driving_audio", "url": audios[0]})
+        if len(audios) > 1:
+            log.info("dashscope_wan27_extra_audio_dropped", asked=len(audios), kept=1)
     parameters = _native_parameters(request, WAN27_I2V_MIN_DURATION, WAN27_I2V_MAX_DURATION,
                                     resolutions=_WAN27_I2V_RESOLUTIONS)
     if request.prompt_extend is not None:
@@ -709,6 +715,10 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
             kwargs["seed"] = request.seed
         if request.negative_prompt:
             kwargs["negative_prompt"] = request.negative_prompt
+        if request.watermark is not None:
+            kwargs["watermark"] = request.watermark
+        if images := request.input_images():
+            kwargs["images"] = [i.uri() for i in images]
         kwargs.update(request.extra)
         return kwargs
 
@@ -1111,6 +1121,16 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
             kwargs["prompt_extend"] = request.prompt_extend
         if request.first_image():
             kwargs["img_url"] = request.first_image()
+        if request.last_image():
+            kwargs["last_frame_url"] = request.last_image()
+        if references := request.reference_images():
+            kwargs["reference_urls"] = references
+        if videos := request.reference_videos():
+            kwargs["reference_video_urls"] = videos
+        if audios := request.reference_audios():
+            kwargs["audio_url"] = audios[0]
+        if request.watermark is not None:
+            kwargs["watermark"] = request.watermark
         kwargs.update(request.extra)
 
         try:

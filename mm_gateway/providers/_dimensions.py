@@ -6,6 +6,9 @@ from math import gcd
 from typing import Protocol
 
 
+_VIDEO_TIERS = (360, 480, 540, 720, 768, 1080, 1440, 2160)
+
+
 class DimensionedRequest(Protocol):
     width: int | None
     height: int | None
@@ -44,4 +47,5 @@ def video_resolution(request: DimensionedRequest) -> str | None:
         return request.resolution
     if request.width is None or request.height is None:
         return None
-    return f"{min(request.width, request.height)}p"
+    short = min(request.width, request.height)
+    return f"{min(_VIDEO_TIERS, key=lambda tier: abs(tier - short))}p"

@@ -277,9 +277,8 @@ def _fits(profile: RequestProfile, limits: ModelLimits) -> tuple[bool, int]:
         optional_hits += 1
 
     # FPS.
-    if profile.fps is not None and limits.max_fps is not None:
-        if profile.fps > limits.max_fps:
-            return False, 0
+    # A frame rate above the model's is no reason to pass it over: most backends have no field for it (best_effort.py)
+    if profile.fps is not None and limits.max_fps is not None and profile.fps <= limits.max_fps:
         optional_hits += 1
 
     # Output geometry: explicit dimensions.

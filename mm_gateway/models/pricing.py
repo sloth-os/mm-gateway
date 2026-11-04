@@ -186,6 +186,11 @@ def estimate_cost(
             total += price.per_image * max(1, output_count or 1)
     elif modality == "video":
         seconds = duration_seconds or limits.min_duration_seconds or DEFAULT_VIDEO_SECONDS
+        # What best_effort.py will send: a duration outside the model's range is moved into it
+        if limits.max_duration_seconds is not None:
+            seconds = min(seconds, limits.max_duration_seconds)
+        if limits.min_duration_seconds is not None:
+            seconds = max(seconds, limits.min_duration_seconds)
         rate = price.rate_for(longest_side)
         if rate is not None:
             total += rate * seconds * max(1, output_count or 1)

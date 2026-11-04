@@ -106,6 +106,8 @@ class UnifiedImageRequest(BaseModel):
     # Routing override; if None the registry routes by model alias or default.
     provider: str | None = None
     extra: dict[str, Any] = Field(default_factory=dict)
+    # Generations to run and merge, for a backend with no output count (best_effort.py)
+    fan_out: int = 1
 
     # -- convenience accessors for providers that don't speak content[] natively #
 

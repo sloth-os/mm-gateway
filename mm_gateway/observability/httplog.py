@@ -149,14 +149,20 @@ def shell_quote(s: str) -> str:
 
 # -- Backend (httpx) hooks -------------------------------------------------- #
 
+def _loggable(request: httpx.Request) -> bytes | None:
+    """A request's body for the log; a multipart body (an image, say) is its size and not its bytes."""
+    if "multipart/" in request.headers.get("content-type", ""):
+        return f"<multipart body of {len(request.content)} bytes>".encode()
+    return request.content
+
+
 async def _backend_request_hook(request: httpx.Request) -> None:
     from mm_gateway.plugins.runtime import authenticate_outgoing
     await authenticate_outgoing(request)
     # The body stream may already be consumed by httpx; aread() materialises it
     # and (httpx re-uses the same bytes) keeps the request sendable.
-    content: bytes | None = None
-    if request.content is not None:
-        content = request.content
+    await request.aread()
+    content: bytes | None = _loggable(request)
     curl = to_curl(request.method, str(request.url), request.headers, content)
     body_text = _decode_body(content, request.headers.get("content-type"))
     log.info("backend_request", curl=curl, method=request.method, url=str(request.url),
@@ -202,9 +208,8 @@ def backend_event_hooks(*, log_response: bool = True) -> dict[str, list]:
 def _backend_request_hook_sync(request: httpx.Request) -> None:
     from mm_gateway.plugins.runtime import authenticate_outgoing_sync
     authenticate_outgoing_sync(request)
-    content: bytes | None = None
-    if request.content is not None:
-        content = request.content
+    request.read()
+    content: bytes | None = _loggable(request)
     curl = to_curl(request.method, str(request.url), request.headers, content)
     body_text = _decode_body(content, request.headers.get("content-type"))
     log.info("backend_request", curl=curl, method=request.method, url=str(request.url),

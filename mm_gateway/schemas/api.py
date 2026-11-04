@@ -171,6 +171,16 @@ class BudgetState(BaseModel):
     tasks: int | None = None
 
 
+class RoutingAdjustment(BaseModel):
+    """What the backend that served a task could not carry as asked (docs/design/unification.md#best-effort)."""
+
+    model_config = _RESPONSE
+
+    parameter: str
+    action: Literal["merged", "translated", "dropped"]
+    detail: str | None = None
+
+
 class RoutingInfo(BaseModel):
     """How auto mode served a task (docs/design/auto-mode.md#fallbacks)."""
 
@@ -183,6 +193,7 @@ class RoutingInfo(BaseModel):
     optimize: str = "balanced"
     estimated_cost: float | None = None
     budget: BudgetState | None = None
+    adjustments: list[RoutingAdjustment] = Field(default_factory=list)
 
 
 class Dimensions(BaseModel):

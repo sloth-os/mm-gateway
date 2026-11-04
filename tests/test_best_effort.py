@@ -132,11 +132,10 @@ class TestDropped:
 
     def test_one_output_asks_for_nothing_more_than_a_backend_gives(self):
         assert seedream(image(n=1))[1] == []
-        assert actions(seedream(image(n=4))[1]) == {"n": "dropped"}
 
     def test_input_images_on_a_text_only_surface_are_reported(self):
-        request = image(model="gpt-image-1", parts=[image_part("https://x.test/a.png")])
-        _, adjustments = adapt_request(request, "openai", "image", limits_for(request.model, "image"))
+        request = image(model="grok-2-image", parts=[image_part("https://x.test/a.png")])
+        _, adjustments = adapt_request(request, "xai", "image", limits_for(request.model, "image"))
         assert actions(adjustments)["input_images"] == "dropped"
         assert "input_images" not in actions(seedream(image(parts=[image_part("https://x.test/a.png")]))[1])
 
@@ -177,6 +176,7 @@ class TestAttempts:
             ("volcengine", "doubao-seedream-5.0-pro", "image"), ("dashscope", "wan2.6-t2i", "image"),
             ("dashscope", "wanx2.1-t2i-turbo", "image"), ("openai", "gpt-image-1", "image"),
             ("vertex", "imagen-4.0-generate-001", "image"), ("google", "gemini-2.5-flash-image", "image"),
+            ("vertex", "gemini-2.5-flash-image", "image"), ("vertex", "veo-3.1", "video"),
             ("xai", "grok-2-image", "image"), ("flux", "flux-2-pro", "image"), ("stability", "sd3.5", "image"),
             ("openrouter", "any", "image"),
             ("volcengine", "doubao-seedance-2-0-260128", "video"), ("dashscope", "wan3.0-video", "video"),

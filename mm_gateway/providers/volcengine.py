@@ -21,7 +21,7 @@ import httpx
 from volcenginesdkarkruntime import AsyncArk
 
 from mm_gateway.core.base import ImageProvider, VideoProvider
-from mm_gateway.core.exceptions import ProviderNotConfiguredError, ProviderRequestError
+from mm_gateway.core.exceptions import ProviderNotConfiguredError, ProviderRequestError, TaskFailedError
 from mm_gateway.observability.httplog import backend_event_hooks
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.providers._dimensions import aspect_ratio, pixel_size, video_resolution
@@ -105,6 +105,8 @@ class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
             kwargs["guidance_scale"] = request.guidance_scale
         if request.watermark is not None:
             kwargs["watermark"] = request.watermark
+        if request.output_format:
+            kwargs["output_format"] = request.output_format
         if request.input_images():
             kwargs["image"] = [i.uri() for i in request.input_images()]
         kwargs.update(request.extra)
@@ -116,6 +118,11 @@ class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
 
         data = [ImageData(url=getattr(d, "url", None), b64_json=getattr(d, "b64_json", None))
                 for d in (resp.data or [])]
+        if not any(d.url or d.b64_json for d in data):
+            # A refused or failed image answers 200 with its reason beside the entries
+            errors = [getattr(d, "error", None) for d in (resp.data or [])] + [getattr(resp, "error", None)]
+            reason = next((getattr(e, "message", None) or str(e) for e in errors if e), "no images returned")
+            raise TaskFailedError(f"volcengine image failed: {reason}", provider="volcengine")
         usage = None
         if getattr(resp, "usage", None):
             usage = ImageUsage(total_tokens=getattr(resp.usage, "total_tokens", None))

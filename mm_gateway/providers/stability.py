@@ -119,15 +119,25 @@ class StabilityProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         if request.num_inference_steps is not None:
             data["steps"] = request.num_inference_steps
         if request.style:
-            data["style"] = request.style
+            data["style_preset"] = request.style
         if request.negative_prompt:
             data["negative_prompt"] = request.negative_prompt
+        # Its API takes multipart only; with no image to send, an empty part makes it one
+        files: dict[str, Any] = {"none": (None, "")}
+        if images := request.input_images():
+            image_bytes, mime = _decode_image_input(images[0].uri(), self._proxy_url)
+            files = {"image": ("input", image_bytes, mime)}
+            data["mode"] = "image-to-image"
+            # What the model keeps of the image is its own choice unless the client says
+            data["strength"] = request.strength if request.strength is not None else 0.6
+            # A ratio belongs to a new canvas: the image sets it here
+            data.pop("aspect_ratio", None)
         data.update(request.extra)
 
         accept = "application/json" if request.response_format == "b64_json" else "image/*"
         headers = {"Accept": accept}
         try:
-            resp = await self._client.post(self._image_path(request.model), data=data, headers=headers)
+            resp = await self._client.post(self._image_path(request.model), data=data, files=files, headers=headers)
         except httpx.HTTPError as exc:
             raise ProviderRequestError(f"stability transport error: {exc}", provider="stability") from exc
         if resp.status_code >= 400:
@@ -153,7 +163,7 @@ class StabilityProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
 
     async def create_video_task(self, request: UnifiedVideoRequest) -> UnifiedVideoTask:
         # SVD requires an init image; the unified request may carry a data: URI.
-        first_image = request.first_image()
+        first_image = request.only_image()
         if not first_image:
             raise ProviderRequestError("stability SVD requires an input image", provider="stability",
                                        status_code=400)

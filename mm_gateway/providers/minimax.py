@@ -207,7 +207,7 @@ class MiniMaxProvider(MiniMaxSpeechMixin, MusicProvider, VideoProvider):
 
     def _build_body(self, request: UnifiedMusicRequest, model: str) -> dict[str, Any]:
         body: dict[str, Any] = {"model": model}
-        prompt = request.prompt()
+        prompt = request.generation_prompt()
         if prompt:
             body["prompt"] = prompt
         lyrics = request.lyrics
@@ -216,8 +216,16 @@ class MiniMaxProvider(MiniMaxSpeechMixin, MusicProvider, VideoProvider):
         elif prompt and request.is_instrumental is not True:
             # Treat the prompt as lyrics when no separate lyrics were given and
             # the caller didn't ask for instrumental (which needs a description).
-            body["lyrics"] = prompt
-            body.pop("prompt", None)
+            # Only the client's text is sung: a title and a style stay the description.
+            body["lyrics"] = request.prompt() or prompt
+            described = "\n".join(
+                line for line in (f"Title: {request.title}" if request.title else "",
+                                  f"Style: {request.style}" if request.style else "") if line
+            )
+            if described:
+                body["prompt"] = described
+            else:
+                body.pop("prompt", None)
         if request.is_instrumental is not None:
             body["is_instrumental"] = request.is_instrumental
         # Prefer a URL (avoids a large hex round-trip and 24h expiry is fine for

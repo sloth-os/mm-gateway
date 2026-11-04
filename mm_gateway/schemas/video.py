@@ -137,16 +137,18 @@ class UnifiedVideoRequest(BaseModel):
         return "\n".join(texts) if texts else None
 
     def first_image(self) -> str | None:
-        """URL of the first image_url part whose role is first_frame (or the
-        first image_url part if none is tagged)."""
-        fallback = None
+        """URL of the image part whose role is first_frame: a reference or a last frame is not one."""
+        for p in self.content:
+            if isinstance(p.root, VideoImagePart) and p.root.role == "first_frame":
+                return p.root.image_url.url
+        return None
+
+    def only_image(self) -> str | None:
+        """The image a model with one image input can start from: its first frame, else any image it was given."""
         for p in self.content:
             if isinstance(p.root, VideoImagePart):
-                if p.root.role == "first_frame":
-                    return p.root.image_url.url
-                if fallback is None:
-                    fallback = p.root.image_url.url
-        return fallback
+                return self.first_image() or p.root.image_url.url
+        return None
 
     def last_image(self) -> str | None:
         for p in self.content:

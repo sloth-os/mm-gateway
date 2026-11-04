@@ -59,10 +59,27 @@ class OpenAIProvider(OpenAISpeechMixin, SyncImageTaskMixin, ImageProvider, Video
         image_base = backend.base_url or None
         video_base = backend.extra.get("video_base_url") or image_base
         proxy_url = backend.extra.get("outbound_proxy")
+        self._proxy_url = proxy_url
         self._client = AsyncOpenAI(api_key=backend.api_key, base_url=image_base,
                                    http_client=_logged_httpx(proxy_url))
         self._client_video = AsyncOpenAI(api_key=backend.api_key, base_url=video_base,
                                          http_client=_logged_httpx(proxy_url))
+
+    async def _file_of(self, uri: str, name: str) -> tuple[str, bytes, str]:
+        """An image as the file its SDK uploads: inline bytes for a data URI, else fetched through the outbound proxy."""
+        if uri.startswith("data:"):
+            header, _, data = uri.partition(",")
+            mime = header[5:].split(";", 1)[0] or "image/png"
+            return f"{name}.{mime.rsplit('/', 1)[-1]}", base64.b64decode(data), mime
+        try:
+            async with httpx.AsyncClient(timeout=60.0, **proxy_kwargs(self._proxy_url)) as client:
+                resp = await client.get(uri)
+                resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ProviderRequestError(f"openai could not fetch input image {uri}: {exc}", provider="openai",
+                                       status_code=400) from exc
+        mime = resp.headers.get("content-type", "image/png").split(";", 1)[0]
+        return f"{name}.{mime.rsplit('/', 1)[-1]}", resp.content, mime
 
     async def _generate_image(self, request: UnifiedImageRequest) -> UnifiedImageResponse:
         kwargs: dict[str, Any] = {"model": request.model, "prompt": request.prompt() or ""}
@@ -84,8 +101,19 @@ class OpenAIProvider(OpenAISpeechMixin, SyncImageTaskMixin, ImageProvider, Video
             kwargs["user"] = request.user
         kwargs.update(request.extra)
 
+        if request.output_compression is not None:
+            kwargs["output_compression"] = request.output_compression
+        images = request.input_images()
         try:
-            resp = await self._client.images.generate(**kwargs)
+            if images:
+                # The same request as an edit of what it was given; an edit has no style
+                kwargs.pop("style", None)
+                kwargs["image"] = [await self._file_of(i.uri(), f"input-{k}") for k, i in enumerate(images)]
+                resp = await self._client.images.edit(**kwargs)
+            else:
+                resp = await self._client.images.generate(**kwargs)
+        except ProviderRequestError:
+            raise
         except Exception as exc:
             raise ProviderRequestError(f"openai image failed: {exc}", provider="openai") from exc
 
@@ -116,8 +144,8 @@ class OpenAIProvider(OpenAISpeechMixin, SyncImageTaskMixin, ImageProvider, Video
             kwargs["seconds"] = str(int(request.duration))
         if size := pixel_size(request):
             kwargs["size"] = size
-        if request.first_image():
-            kwargs["input_reference"] = {"image_url": request.first_image()}
+        if image := request.only_image():
+            kwargs["input_reference"] = await self._file_of(image, "input")
         kwargs.update(request.extra)
 
         try:

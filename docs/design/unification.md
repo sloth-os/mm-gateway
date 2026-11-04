@@ -229,15 +229,24 @@ attempt, on that attempt's own copy of the request (`mm_gateway/best_effort.py`,
 | What the backend lacks | What happens | Example |
 |---|---|---|
 | Something words can honestly ask for | **Merged** into the prompt | `negative_prompt` → `Avoid: text, watermark.`; `style` → `Style: noir.`; `camera_motion: fixed` → a fixed-camera sentence; `motion_intensity` → subtle, moderate or strong; `background: transparent` → a plain background (no alpha); `include_audio: false` on a model with sound but no switch → a silent-take sentence |
-| A value outside what the model takes | **Translated** to the nearest it takes, from the limits catalogue | a duration clamped to the model's range; a ratio it lacks snapped to the nearest it has |
-| Anything else | **Dropped, and logged** | `seed`, `inference_steps`, `strength`, `fps`, `compression`, input images on a text-only surface (a warning) |
+| A value the model cannot take, or a field it lacks with an equivalent | **Translated**, from the limits catalogue | a duration clamped to the model's range; a ratio it lacks snapped to the nearest it has; `output_count` with no field → that many generations, merged (seeds offset, a failed one logged, all failed fails); `frame_count` with no field → the seconds it lasts at the frame rate |
+| Anything else | **Dropped, and logged** | `seed`, `inference_steps`, `strength`, `compression`, input images on a text-only surface (a warning) |
 
 Terms of a negative prompt the prompt already says are not repeated, and what is merged is cut to `max_prompt_chars`, never the
 client's own prompt. `BEST_EFFORT_NATIVE` says what each backend family carries, by modality; a backend it does not list (a plugin's,
 say) gets the request unchanged. A backend's native field is always used when it has one: Wan 2.7 i2v gets `negative_prompt` as itself.
 
-Each adapted attempt logs `request_adapted` with the backend, model, family and the `merged`, `translated` and `dropped` parameters.
-Request bodies are logged with base64 images cut down to their length, so that the parameters after an image stay visible.
+Each adapted attempt logs `request_adapted` with the backend, model, family and the `merged`, `translated` and `dropped` parameters,
+and a task's `routing.adjustments` lists them, so a client sees what was done with its request without the gateway's logs.
+Request bodies are logged with base64 images cut down to their length, so that the parameters after an image stay visible; a
+multipart body is logged by its size.
+
+### Nothing is not a success
+
+A task that finishes with nothing to show failed, whatever its backend called it. An image entry with neither a URL nor bytes is not
+an image; a video with no URL fails, keeping the reason its backend gave (a moderation note, Veo's filter reasons, Seedream's per-image
+error). A frame's role is kept: a reference image is not a first frame, except on a model with one image input, which starts from it
+(`only_image`). A reference-only request therefore reaches reference-to-video models.
 
 ## Response normalization
 

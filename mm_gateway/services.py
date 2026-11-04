@@ -32,7 +32,7 @@ from mm_gateway.billing import CostLedger
 from mm_gateway.config import KeyConfig
 from mm_gateway.core.base import AudioProvider, ImageProvider, MusicProvider, VideoProvider, VoiceCloneProvider
 from mm_gateway.core.exceptions import GatewayError, TaskNotFoundError, ValidationError
-from mm_gateway.best_effort import adapt_request
+from mm_gateway.best_effort import Adjustment, adapt_request
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.observability.metrics import timed
 from mm_gateway.registry import Registry
@@ -98,7 +98,7 @@ class _GenerationService(Generic[TaskT]):
             async with plugins.backend_scope(provider.backend):
                 yield
 
-    def _best_effort(self, routed: Any, cand: Candidate, prov: Any) -> Any:
+    def _best_effort(self, routed: Any, cand: Candidate, prov: Any) -> tuple[Any, list[Adjustment]]:
         """This attempt's request as its backend can carry it (docs/design/unification.md#best-effort)."""
         limits = self.registry.catalog.limits_for(cand.model, self.modality)
         adapted, adjustments = adapt_request(routed, getattr(prov, "name", None), self.modality, limits)
@@ -111,7 +111,7 @@ class _GenerationService(Generic[TaskT]):
             # An image lost is worth a warning: the result will not be what was asked for
             emit = log.warning if any(a.parameter == "input_images" for a in adjustments) else log.info
             emit("request_adapted", backend=cand.backend, model=cand.model, modality=self.modality, **by_action)
-        return adapted
+        return adapted, adjustments
 
     async def _create_routed(
         self,
@@ -137,6 +137,9 @@ class _GenerationService(Generic[TaskT]):
         if plugins is not None:
             plan = await plugins.route_plan(plan, request, key)
 
+        # What the backend that served the task could not carry as asked: the last attempt's
+        adjustments: list[Adjustment] = []
+
         async def attempt(cand: Candidate, accept) -> TaskT:
             prov = cand.provider
             if not isinstance(prov, self.provider_type):
@@ -145,7 +148,7 @@ class _GenerationService(Generic[TaskT]):
                     code="unsupported_feature", status_code=400,
                 )
             routed = request.model_copy(update={"model": cand.model, "provider": cand.backend})
-            routed = self._best_effort(routed, cand, prov)
+            routed, adjustments[:] = self._best_effort(routed, cand, prov)
             async with self._backend_scope(prov):
                 try:
                     with timed(cand.backend, self.modality):
@@ -167,6 +170,14 @@ class _GenerationService(Generic[TaskT]):
             return task
 
         task, info = await execute_plan(plan, attempt, ledger=self.ledger, key=key)
+        if adjustments:
+            info = {
+                "requested_model": getattr(request, "model", None) or task.model,
+                **(info or {}),
+                "adjustments": [
+                    {"parameter": a.parameter, "action": a.action, "detail": a.detail or None} for a in adjustments
+                ],
+            }
         task.routing = info
         return task
 
@@ -276,7 +287,12 @@ class VideoService(_GenerationService[UnifiedVideoTask]):
         return await provider.create_video_task(request)
 
     async def _get_task(self, provider: VideoProvider, task_id: str) -> UnifiedVideoTask:
-        return await provider.get_video_task(task_id)
+        task = await provider.get_video_task(task_id)
+        # A video that finished with nothing to show did not succeed, whatever its backend called it
+        if task.status == "succeeded" and not task.video_urls:
+            task.status = "failed"
+            task.error = task.error or "the provider finished with no video"
+        return task
 
 
 class MusicService(_GenerationService[UnifiedMusicTask]):
