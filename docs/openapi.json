@@ -3408,6 +3408,42 @@
         "title": "ResourceLinks",
         "type": "object"
       },
+      "RoutingAdjustment": {
+        "additionalProperties": true,
+        "description": "What the backend that served a task could not carry as asked (docs/design/unification.md#best-effort).",
+        "properties": {
+          "action": {
+            "enum": [
+              "merged",
+              "translated",
+              "dropped"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "parameter": {
+            "title": "Parameter",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parameter",
+          "action"
+        ],
+        "title": "RoutingAdjustment",
+        "type": "object"
+      },
       "RoutingDirective": {
         "additionalProperties": false,
         "description": "Steer auto mode: policy, ordering, cost ceiling, fallbacks and budget scope.\n\nSee docs/design/auto-mode.md. Every member is optional.",
@@ -3491,6 +3527,13 @@
         "additionalProperties": true,
         "description": "How auto mode served a task (docs/design/auto-mode.md#fallbacks).",
         "properties": {
+          "adjustments": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingAdjustment"
+            },
+            "title": "Adjustments",
+            "type": "array"
+          },
           "attempts": {
             "default": 1,
             "title": "Attempts",
