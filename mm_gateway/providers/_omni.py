@@ -61,8 +61,8 @@ def omni_body(request: UnifiedVideoRequest) -> dict[str, Any]:
 
     Inputs go in the order the prompt's sources refer to them: the first frame, the last frame, the reference
     images, then the videos. Frames make the task ``image_to_video`` and references alone ``reference_to_video``.
-    Omni takes no audio input and no negative prompt, so audio parts and ``negative_prompt`` are dropped; the
-    sound is described in the prompt.
+    Omni takes no audio input, so audio parts are dropped and the sound is described in the prompt. It has no negative
+    prompt either: best_effort.py has merged any into the prompt before this runs.
     """
     first: list[str] = []
     last: list[str] = []

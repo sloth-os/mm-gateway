@@ -728,8 +728,8 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
             p = part.root
             if getattr(p, "type", None) == "text" and getattr(p, "text", ""):
                 content.append({"text": p.text})
-            elif getattr(p, "type", None) == "image" and getattr(p, "url", None):
-                content.append({"image": p.url})
+            elif getattr(p, "type", None) == "image":
+                content.append({"image": p.uri()})
         if not content:
             content = [{"text": request.prompt() or ""}]
 
@@ -1103,6 +1103,8 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
                 kwargs["ratio"] = ratio
         if request.duration is not None:
             kwargs["duration"] = int(request.duration)
+        if request.negative_prompt:
+            kwargs["negative_prompt"] = request.negative_prompt
         if request.seed is not None:
             kwargs["seed"] = request.seed
         if request.prompt_extend is not None:

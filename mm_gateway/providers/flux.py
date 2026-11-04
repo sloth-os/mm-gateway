@@ -104,7 +104,7 @@ class FluxProvider(SyncImageTaskMixin, ImageProvider):
         if resolution := image_resolution(request):
             params["output_resolution"] = resolution
         if is_remix and request.input_images():
-            params["source_image_urls"] = [i.url for i in request.input_images() if i.url]
+            params["source_image_urls"] = [i.uri() for i in request.input_images()]
         params.update(request.extra)
 
         try:

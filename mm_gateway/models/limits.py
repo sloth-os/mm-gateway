@@ -110,8 +110,7 @@ class ModelLimits:
     # ``True``: a ``first_frame``/``last_frame`` cannot be combined with reference images, videos or audio in one
     # request (Wan 3.0); the adapter keeps the frames and drops the references.
     exclusive_frames_and_references: bool | None = None
-    # ``False``: the model has no negative prompt field; ``negative_prompt`` is dropped, so exclusions belong in the
-    # prompt text.
+    # ``False``: the model has no negative prompt field; ``negative_prompt`` is merged into the prompt (best_effort.py).
     supports_negative_prompt: bool | None = None
     supports_voice_cloning: bool | None = None
     supports_instructions: bool | None = None

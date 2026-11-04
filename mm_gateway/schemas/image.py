@@ -48,6 +48,10 @@ class ImageImagePart(BaseModel):
             raise ValueError("ImageImagePart requires either url or data")
         return self
 
+    def uri(self) -> str:
+        """The image as one URI, for backends with one field for both: inline images become data URIs."""
+        return self.url or f"data:{self.mime_type or 'image/png'};base64,{self.data}"
+
 
 class ImageContentPart(RootModel[ImageTextPart | ImageImagePart]):
     """Discriminated union over the ``type`` field of a content part."""

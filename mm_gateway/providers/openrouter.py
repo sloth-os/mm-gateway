@@ -125,7 +125,7 @@ def _image_body(request: UnifiedImageRequest) -> dict[str, Any]:
         body["output_compression"] = request.output_compression
     if request.input_images():
         body["input_references"] = [
-            {"type": "image_url", "image_url": {"url": i.url or f"data:image/png;base64,{i.data}"}}
+            {"type": "image_url", "image_url": {"url": i.uri()}}
             for i in request.input_images()
         ]
     body.update(request.extra)

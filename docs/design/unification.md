@@ -221,6 +221,24 @@ additive members, including RFC 9457 extensions. Clients must ignore response
 fields they do not understand; removing or changing an existing field still
 requires a new API version.
 
+## Best effort
+
+A backend has fewer fields than the unified request. A parameter it cannot carry is never lost in silence. Once per routing
+attempt, on that attempt's own copy of the request (`mm_gateway/best_effort.py`, called from `services.py`):
+
+| What the backend lacks | What happens | Example |
+|---|---|---|
+| Something words can honestly ask for | **Merged** into the prompt | `negative_prompt` → `Avoid: text, watermark.`; `style` → `Style: noir.`; `camera_motion: fixed` → a fixed-camera sentence; `motion_intensity` → subtle, moderate or strong; `background: transparent` → a plain background (no alpha); `include_audio: false` on a model with sound but no switch → a silent-take sentence |
+| A value outside what the model takes | **Translated** to the nearest it takes, from the limits catalogue | a duration clamped to the model's range; a ratio it lacks snapped to the nearest it has |
+| Anything else | **Dropped, and logged** | `seed`, `inference_steps`, `strength`, `fps`, `compression`, input images on a text-only surface (a warning) |
+
+Terms of a negative prompt the prompt already says are not repeated, and what is merged is cut to `max_prompt_chars`, never the
+client's own prompt. `BEST_EFFORT_NATIVE` says what each backend family carries, by modality; a backend it does not list (a plugin's,
+say) gets the request unchanged. A backend's native field is always used when it has one: Wan 2.7 i2v gets `negative_prompt` as itself.
+
+Each adapted attempt logs `request_adapted` with the backend, model, family and the `merged`, `translated` and `dropped` parameters.
+Request bodies are logged with base64 images cut down to their length, so that the parameters after an image stay visible.
+
 ## Response normalization
 
 Every task has:

@@ -1,0 +1,271 @@
+"""Best effort (docs/design/unification.md#best-effort): what a backend cannot carry is said in what it can.
+
+A backend has fewer fields than the unified request. Once per routing attempt, on that attempt's own copy of the
+request, a parameter the backend lacks is merged into the prompt when words can honestly ask for it, moved to the
+nearest value the model takes when it is out of range, and otherwise logged as dropped. Never lost in silence.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from math import gcd
+from typing import Any
+
+from mm_gateway.schemas.image import ImageContentPart
+from mm_gateway.schemas.image import text_part as image_text_part
+from mm_gateway.schemas.music import MusicContentPart
+from mm_gateway.schemas.music import text_part as music_text_part
+from mm_gateway.schemas.video import VideoContentPart
+from mm_gateway.schemas.video import text_part as video_text_part
+
+
+@dataclass(frozen=True)
+class Adjustment:
+    parameter: str
+    action: str  # merged, translated or dropped
+    detail: str = ""
+
+
+# What each backend family's outgoing body carries, by modality, in the unified request's field names. Dimensions and
+# durations are not listed: every family takes them in some form, and out-of-range values are translated below.
+BEST_EFFORT_NATIVE: dict[str, dict[str, frozenset[str]]] = {
+    "image": {
+        "seedream": frozenset({"seed", "guidance_scale", "watermark", "response_format", "input_images"}),
+        "dashscope-generation": frozenset({"negative_prompt", "n", "seed", "watermark", "input_images"}),
+        "dashscope-synthesis": frozenset({"negative_prompt", "n", "seed"}),
+        "openai": frozenset({"n", "quality", "style", "response_format", "output_format", "background"}),
+        "imagen": frozenset({"negative_prompt", "n", "seed", "guidance_scale", "output_format"}),
+        "gemini": frozenset({"input_images"}),
+        "xai": frozenset({"n", "response_format"}),
+        "flux": frozenset({"input_images"}),
+        "stability": frozenset({"negative_prompt", "style", "seed", "guidance_scale", "num_inference_steps",
+                                "response_format", "output_format"}),
+        "openrouter": frozenset({"n", "quality", "seed", "output_format", "output_compression", "background",
+                                 "input_images"}),
+    },
+    "video": {
+        "seedance": frozenset({"seed", "generate_audio", "camera_fixed", "watermark", "return_last_frame",
+                               "frame_count"}),
+        "wan3": frozenset({"seed", "generate_audio", "watermark", "prompt_extend"}),
+        "happyhorse": frozenset({"seed", "watermark"}),
+        "wan2.7-i2v": frozenset({"negative_prompt", "seed", "watermark", "prompt_extend"}),
+        "dashscope-sdk": frozenset({"negative_prompt", "seed", "prompt_extend"}),
+        "sora": frozenset(),
+        "veo": frozenset({"negative_prompt", "seed", "generate_audio"}),
+        "omni": frozenset(),
+        "xai": frozenset({"generate_audio"}),
+        "svd": frozenset({"seed", "guidance_scale", "motion_intensity", "output_format"}),
+        "minimax": frozenset(),
+        "openrouter": frozenset({"seed", "generate_audio"}),
+    },
+    "music": {
+        "mureka": frozenset({"negative_prompt"}),
+        "udioapi": frozenset({"negative_prompt"}),
+        "lyria": frozenset({"negative_prompt"}),
+        "other": frozenset(),
+    },
+}
+
+_MUSIC_OTHER = {"minimax", "elevenlabs", "acestep"}
+_SAME_NAME = {
+    "image": {"openai", "xai", "flux", "stability", "openrouter"},
+    "video": {"xai", "minimax", "openrouter"},
+}
+
+
+def family_of(provider: str | None, model: str | None, modality: str) -> str | None:
+    """The row of ``BEST_EFFORT_NATIVE`` a backend and model use; None when it is not known (a plugin's, say)."""
+    model = (model or "").lower()
+    if provider in _SAME_NAME.get(modality, ()):
+        return provider
+    if modality == "image":
+        if provider == "volcengine":
+            return "seedream"
+        if provider == "dashscope":
+            from mm_gateway.providers.dashscope import DashScopeProvider  # noqa: PLC0415 (its SDK is heavy)
+
+            return "dashscope-generation" if DashScopeProvider._is_generation_model(model) else "dashscope-synthesis"
+        if provider in ("google", "vertex"):
+            return "imagen" if model.startswith("imagen") else "gemini"
+    elif modality == "video":
+        if provider == "volcengine":
+            return "seedance"
+        if provider == "dashscope":
+            if model.startswith("wan3"):
+                return "wan3"
+            if model.startswith("happyhorse"):
+                return "happyhorse"
+            return "wan2.7-i2v" if model.startswith("wan2.7-i2v") else "dashscope-sdk"
+        if provider == "openai":
+            return "sora"
+        if provider in ("google", "vertex"):
+            return "omni" if model.startswith("gemini-omni") else "veo"
+        if provider == "stability":
+            return "svd"
+    elif modality == "music":
+        if provider in ("mureka", "udioapi"):
+            return provider
+        if provider in ("google", "vertex"):
+            return "lyria"
+        if provider in _MUSIC_OTHER:
+            return "other"
+    return None
+
+
+def _avoid(value: str, prompt: str) -> str:
+    """``Avoid: …`` for the terms the prompt does not already say."""
+    terms = [t.strip() for t in re.split(r"[,;，；]", value) if t.strip()]
+    # Whole words: a prompt that says "texture" has not said "text"
+    fresh = [t for t in terms if not re.search(rf"(?<!\w){re.escape(t)}(?!\w)", prompt, flags=re.IGNORECASE)]
+    return f"Avoid: {', '.join(fresh)}." if fresh else ""
+
+
+def _background(value: Any, _prompt: str) -> str:
+    if value == "transparent":
+        return "On a plain background of one flat colour, with nothing behind the subject."
+    return "" if value in ("auto", "opaque") else f"Background: {value}."
+
+
+def _motion(value: Any, _prompt: str) -> str:
+    return "Subtle motion." if value < 85 else "Moderate motion." if value < 170 else "Strong, energetic motion."
+
+
+def _silent(value: Any, _prompt: str) -> str:
+    return "" if value else "Silent: no dialogue, music or sound effects."
+
+
+@dataclass(frozen=True)
+class _Parameter:
+    field: str
+    words: Callable[[Any, str], str] | None = None
+    # A value that asks for nothing, so nothing is lost when a backend has no field for it
+    asks_nothing: tuple[Any, ...] = ()
+
+
+_PARAMETERS: dict[str, tuple[_Parameter, ...]] = {
+    "image": (
+        _Parameter("negative_prompt", _avoid, ("",)),
+        _Parameter("style", lambda v, _: f"Style: {v}."),
+        _Parameter("background", _background),
+        _Parameter("n", None, (1,)),
+        _Parameter("quality"),
+        _Parameter("seed"),
+        _Parameter("guidance_scale"),
+        _Parameter("num_inference_steps"),
+        _Parameter("strength"),
+        _Parameter("watermark"),
+        _Parameter("response_format"),
+        _Parameter("output_format"),
+        _Parameter("output_compression"),
+    ),
+    "video": (
+        _Parameter("negative_prompt", _avoid, ("",)),
+        _Parameter("camera_fixed", lambda v, _: "The camera stays fixed: no pan, tilt, zoom or dolly.", (False,)),
+        _Parameter("motion_intensity", _motion),
+        _Parameter("generate_audio"),
+        _Parameter("fps"),
+        _Parameter("seed"),
+        _Parameter("watermark"),
+        _Parameter("prompt_extend"),
+        _Parameter("return_last_frame", None, (False,)),
+        _Parameter("guidance_scale"),
+        _Parameter("frame_count"),
+        _Parameter("output_format"),
+    ),
+    "music": (_Parameter("negative_prompt", _avoid, ("",)),),
+}
+
+_TEXT_PART: dict[str, Callable[[str], Any]] = {
+    "image": lambda text: ImageContentPart(image_text_part(text)),
+    "video": lambda text: VideoContentPart(video_text_part(text)),
+    "music": lambda text: MusicContentPart(music_text_part(text)),
+}
+
+
+def _ratio_of(request: Any) -> str | None:
+    explicit = getattr(request, "aspect_ratio", None) or getattr(request, "ratio", None)
+    if explicit:
+        return explicit
+    width, height = getattr(request, "width", None), getattr(request, "height", None)
+    if not width or not height:
+        return None
+    divisor = gcd(width, height)
+    return f"{width // divisor}:{height // divisor}"
+
+
+def _value_of(ratio: str) -> float | None:
+    match = re.fullmatch(r"(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)", ratio)
+    return float(match.group(1)) / float(match.group(2)) if match and float(match.group(2)) else None
+
+
+def _translate(request: Any, modality: str, limits: Any, updates: dict[str, Any], out: list[Adjustment]) -> None:
+    """Values outside what the model takes, moved to the nearest it does, from the limits catalogue."""
+    if modality == "video" and request.duration is not None and request.duration >= 0:
+        low, high = limits.min_duration_seconds, limits.max_duration_seconds
+        duration = request.duration
+        if low is not None:
+            duration = max(duration, low)
+        if high is not None:
+            duration = min(duration, high)
+        if duration != request.duration:
+            updates["duration"] = duration
+            out.append(Adjustment("duration", "translated", f"{request.duration:g} s to {duration:g} s"))
+    ratios = {r: v for r in (limits.aspect_ratios or ()) if (v := _value_of(r)) is not None}
+    wanted = _ratio_of(request)
+    value = _value_of(wanted) if wanted else None
+    if ratios and value is not None and wanted not in ratios:
+        nearest = min(ratios, key=lambda r: abs(ratios[r] - value))
+        updates["ratio" if modality == "video" else "aspect_ratio"] = nearest
+        out.append(Adjustment("aspect_ratio", "translated", f"{wanted} to {nearest}"))
+
+
+def adapt_request(request: Any, provider: str | None, modality: str, limits: Any) -> tuple[Any, list[Adjustment]]:
+    """``request`` as this backend can carry it, and what was changed. The request passed in is never modified."""
+    family = family_of(provider, getattr(request, "model", None), modality)
+    if family is None:
+        return request, []
+    native = BEST_EFFORT_NATIVE[modality][family]
+    prompt = request.prompt() or ""
+    updates: dict[str, Any] = {}
+    out: list[Adjustment] = []
+    sentences: list[tuple[str, str]] = []
+    for parameter in _PARAMETERS[modality]:
+        value = getattr(request, parameter.field, None)
+        if value is None or parameter.field in native or value in parameter.asks_nothing:
+            continue
+        words = parameter.words
+        # A switch for sound can be said only to a model that makes sound
+        if parameter.field == "generate_audio" and limits.supports_audio_output:
+            words = _silent
+        said = words(value, prompt) if words else None
+        if said is None:
+            out.append(Adjustment(parameter.field, "dropped"))
+            continue
+        updates[parameter.field] = None
+        if said:
+            sentences.append((parameter.field, said))
+        else:
+            out.append(Adjustment(parameter.field, "merged", "nothing to add"))
+    if modality == "image" and "input_images" not in native and request.input_images():
+        out.append(Adjustment("input_images", "dropped", f"{len(request.input_images())} image(s)"))
+    # What is merged gives way to the model's limit; the client's own prompt never does
+    room = None if not limits.max_prompt_chars else limits.max_prompt_chars - len(prompt)
+    merged: list[str] = []
+    for field, sentence in sentences:
+        if room is not None:
+            if len(sentence) + 1 > room:
+                cut = sentence[: max(room - 2, 0)].rsplit(" ", 1)[0].rstrip(",:; ")
+                if len(cut) < 8:
+                    out.append(Adjustment(field, "dropped", "no room in the prompt"))
+                    continue
+                sentence = f"{cut}."
+                out.append(Adjustment(field, "translated", f"cut to {len(sentence)} characters"))
+            room -= len(sentence) + 1
+        merged.append(sentence)
+        out.append(Adjustment(field, "merged", sentence[:160]))
+    if merged:
+        updates["content"] = [*request.content, _TEXT_PART[modality](" ".join(merged))]
+    _translate(request, modality, limits, updates, out)
+    return (request.model_copy(update=updates) if updates else request), out

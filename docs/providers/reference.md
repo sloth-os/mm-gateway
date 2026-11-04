@@ -72,7 +72,7 @@ any explicit proxy — HTTP or SOCKS — through `aiohttp-socks`. See the README
   host; the gateway task id is `interactions/{id}` and the poll `GET`s `/v1beta/interactions/{id}`. A completed
   interaction carries the MP4 inline (`steps[].content[]` `{type: "video", data}`), returned as a `data:` URL.
   - Inputs, in source order: first frame, last frame, reference images, videos (`task` `image_to_video` with frames,
-    `reference_to_video` with references only). Audio parts and `negative_prompt` are dropped (unsupported).
+    `reference_to_video` with references only). Audio parts are dropped (unsupported); `negative_prompt` is [merged into the prompt](../design/unification.md#best-effort).
   - `aspect_ratio` `16:9`/`9:16`; `resolution` `360p`/`720p`/`1080p`/`4k` (nearest to the short side); `duration`
     clamped to 3–10 s and sent as `"Ns"`.
   - Models: `gemini-omni-1.1-flash`.
@@ -264,7 +264,7 @@ differs.
     request's `resolution`; `ratio` the requested aspect ratio when Wan knows it (otherwise Wan's `adaptive`);
     `duration` clamped to 2–30 s (`-1`: the model chooses); `audio` from `include_audio`; `seed` within
     `[0, 2147483647]`; `prompt_extend` from `enhance_prompt`; `parameters.extra` is merged last. There is **no
-    negative prompt**: clients write exclusions in the prompt.
+    negative prompt**: the gateway [merges it into the prompt](../design/unification.md#best-effort).
   - The same native body serves **HappyHorse 1.1** (`happyhorse-1.1-t2v`: prompt only; `-i2v`: exactly one
     `first_frame`, no `ratio`; `-r2v`: every image as a `reference_image`, at most 9, cited as `[Image N]`; 3–15 s;
     `resolution`, `ratio`, `duration`, `seed`, `watermark` only —

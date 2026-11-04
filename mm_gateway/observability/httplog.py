@@ -16,6 +16,7 @@ are kept so the curl dump is still useful for replay/debugging.
 
 from __future__ import annotations
 
+import re
 import json
 from typing import Any, Iterable, Mapping
 
@@ -43,6 +44,7 @@ _SENSITIVE_SUBSTRINGS = ("key", "token", "secret", "auth", "password", "passwd",
 # Bodies larger than this (bytes) are truncated in the log to avoid dumping
 # inline base64 media payloads wholesale.
 _MAX_BODY_LOG = 8192
+_BASE64_RUN = re.compile(r"(data:[\w/+.-]+;base64,)?([A-Za-z0-9+/=]{512,})")
 
 # curl-format request log in curl format — only this one is rendered as a curl
 # command; response logs use the structured form.
@@ -88,7 +90,13 @@ def mask_headers(headers: Mapping[str, str] | Iterable[tuple[str, str]]) -> dict
     return out
 
 
+def _elide_base64(body: str) -> str:
+    """Cut base64 down to its length: a megabyte of image must not push a request's parameters past the log's limit."""
+    return _BASE64_RUN.sub(lambda m: f"{m.group(1) or ''}<{len(m.group(2))} base64 chars>", body)
+
+
 def _truncate(body: str) -> str:
+    body = _elide_base64(body)
     if len(body) > _MAX_BODY_LOG:
         return body[:_MAX_BODY_LOG] + f"...<{len(body)} bytes truncated>"
     return body
