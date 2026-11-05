@@ -16,6 +16,10 @@ family:
 * **Wanx2.1 / Qwen-Image synthesis** (``wanx2.1-t2i-*``, ``qwen-image-2.0-pro``)
   stays on the **image-synthesis** surface (``/services/aigc/text2image/...``)
   via ``AioImageSynthesis``.
+* **Qwen-Image with input images** (an edit, or references) goes to the
+  multimodal-generation surface, as a messages body, and synchronously: the
+  synthesis surface answers it ``400`` and so does the generation surface's
+  async submit (both with an empty message, through ``ai.ctaigw.cn``).
 
 Image generation uses DashScope's **native async task API** by default —
 ``async_call`` submits a task (returns a real ``task_id``) and ``wait`` blocks
@@ -683,10 +687,12 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         return sess
 
     @staticmethod
-    def _is_generation_model(model: str) -> bool:
+    def _is_generation_model(model: str, *, edit: bool = False) -> bool:
         """True iff the model is served on the multimodal-generation surface
         (messages-shaped ``AioImageGeneration``) rather than the
-        image-synthesis surface (``AioImageSynthesis``).
+        image-synthesis surface (``AioImageSynthesis``). ``edit``: the request
+        carries input images, which Qwen-Image takes only on the generation
+        surface.
 
         The synthesis surface only serves the legacy T2I protocol (wan2.5-t2i
         and earlier) / qwen-image-*; the Wan2.x-image generation family
@@ -696,6 +702,8 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         through synthesis returns ``400 InvalidParameter: url error``.
         """
         m = (model or "").lower()
+        if m.startswith("qwen-image"):
+            return edit
         if "t2i" in m:
             return m.startswith(_GENERATION_T2I_PREFIXES)
         return m.endswith("-image") or (m.startswith("wan") and "-image-" in m)
@@ -1052,8 +1060,10 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         block); absent/``False`` keeps the native async task path first,
         falling back to sync inline when the backend rejects async submission.
         """
-        if self._is_generation_model(request.model):
-            return await self._generate_image_generation(request, sync=sync)
+        if self._is_generation_model(request.model, edit=bool(request.input_images())):
+            # Qwen-Image answers the generation surface only synchronously
+            qwen = request.model.lower().startswith("qwen-image")
+            return await self._generate_image_generation(request, sync=sync or qwen)
 
         # Synthesis path. ``size`` uses DashScope's ``"*"`` separator
         # (``1024*1024``). Both paths return ``ImageSynthesisResponse`` with
