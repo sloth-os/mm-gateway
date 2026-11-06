@@ -713,7 +713,8 @@ _LIMITS["wan2.6-t2i"] = replace(_wanx21,
           "ratio 1:4-4:1; default 1280*1280; n 1-4.")
 _qwen_image = ModelLimits(
     modality="image", input_modalities=(_TEXT, _IMAGE),
-    supports_image_to_image=True, max_output_count=6, max_output_longest_side=2688,
+    # An edit takes at most three input images: a fourth answers 400 (ai.ctaigw.cn, November 2026)
+    supports_image_to_image=True, max_input_images=3, max_output_count=6, max_output_longest_side=2688,
     supported_sizes=("512x512", "1024x1024", "2048x2048", "2688x1536",
                     "1536x2688", "2368x1728", "1728x2368"),
     notes="T2I + image editing; messages-shaped multimodal input; default 2048x2048.",

@@ -1198,6 +1198,9 @@ def test_qwen_image_edit_goes_to_the_generation_surface_synchronously(provider: 
     assert {"text": "move the block to the barn"} in content
     assert any(part.get("image") == "https://x.test/frame.png" for part in content)
     assert task.status == "succeeded"
+    # An edit takes at most three input images
+    from mm_gateway.models.limits import limits_for
+    assert limits_for("qwen-image-2.0-pro", "image").max_input_images == 3
     # Without an input image it stays on the synthesis surface
     assert DashScopeProvider._is_generation_model("qwen-image-2.0-pro", edit=True) is True
     assert DashScopeProvider._is_generation_model("wan2.5-t2i-preview", edit=True) is False

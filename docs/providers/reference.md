@@ -245,7 +245,7 @@ differs.
   - Qwen-Image with input images (an edit, or references) goes to the generation surface, synchronously
     (`AioImageGeneration.call`): the synthesis surface answers it `400`, and so does the generation surface's async
     submit (both with an empty message through `ai.ctaigw.cn`, November 2026). Without input images it stays on
-    the synthesis surface.
+    the synthesis surface. An edit takes at most three input images (`max_input_images: 3`; a fourth answers `400`).
 - **Video (Wan 2.x)**: `AioVideoSynthesis.async_call(model, prompt, size | resolution, ratio, duration, img_url, prompt_extend)` → task; poll `AioVideoSynthesis.fetch(task_id)`; result `output.video_url` (single temp OSS URL).
   - Text-to-video, legacy protocol (an exact `size` W*H): `wan2.6-t2v` (2–15 s, audio), `wan2.5-t2v-preview` (5/10 s,
     audio), `wan2.2-t2v-plus`, `wanx2.1-t2v-turbo`, `wanx2.1-t2v-plus` (5 s, silent)
