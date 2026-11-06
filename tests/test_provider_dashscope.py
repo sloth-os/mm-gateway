@@ -1181,6 +1181,31 @@ def test_image_surface_per_model(model: str, generation: bool) -> None:
     assert DashScopeProvider._is_generation_model(model) is generation
 
 
+def test_qwen_image_edit_goes_to_the_generation_surface_synchronously(provider: DashScopeProvider) -> None:
+    """Qwen-Image with an input image is an edit: a messages body on the generation surface, called synchronously,
+    because the synthesis surface and the generation surface's async submit both refuse it."""
+    gen = provider._fake_image_gen  # type: ignore[attr-defined]
+    syn = provider._fake_image  # type: ignore[attr-defined]
+    req = UnifiedImageRequest(
+        model="qwen-image-2.0-pro",
+        content=[image_text_part("move the block to the barn"), image_image_part(url="https://x.test/frame.png")],
+    )
+    task = asyncio.run(provider.create_image_task(req))
+    task = asyncio.run(provider.get_image_task(task.task_id))
+    assert gen.async_calls == 0 and gen.sync_calls == 1
+    assert syn.async_calls == 0
+    content = gen.sync_kwargs["messages"][0]["content"]
+    assert {"text": "move the block to the barn"} in content
+    assert any(part.get("image") == "https://x.test/frame.png" for part in content)
+    assert task.status == "succeeded"
+    # An edit takes at most three input images
+    from mm_gateway.models.limits import limits_for
+    assert limits_for("qwen-image-2.0-pro", "image").max_input_images == 3
+    # Without an input image it stays on the synthesis surface
+    assert DashScopeProvider._is_generation_model("qwen-image-2.0-pro", edit=True) is True
+    assert DashScopeProvider._is_generation_model("wan2.5-t2i-preview", edit=True) is False
+
+
 def test_i2v_models_send_a_resolution_tier_not_a_size(provider: DashScopeProvider) -> None:
     req = UnifiedVideoRequest(
         model="wan2.6-i2v-flash", content=[text_part("waves"), image_part("https://x.test/f.png")],
