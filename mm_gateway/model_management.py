@@ -14,6 +14,9 @@ from mm_gateway.core.base import AudioProvider, ImageProvider, MusicProvider, Vi
 from mm_gateway.core.exceptions import GatewayError
 from mm_gateway.providers._http import proxy_kwargs
 from mm_gateway.observability.httplog import backend_event_hooks
+from mm_gateway.observability.logging import get_logger
+
+log = get_logger("management")
 
 MODALITIES = {"image": ImageProvider, "video": VideoProvider,
               "music": MusicProvider, "audio": AudioProvider}
@@ -78,6 +81,15 @@ def _listing_request(backend: BackendConfig, outbound_proxy: str | None) -> tupl
     return base.rstrip("/") + "/" + path.lstrip("/"), headers, extra.get("outbound_proxy") or outbound_proxy
 
 
+def _entry_id(entry: Any) -> Any:
+    """The id a model-list entry gives: a bare string, or OpenAI ``id``, Gemini ``name`` or ElevenLabs ``model_id``."""
+    if isinstance(entry, str):
+        return entry
+    if isinstance(entry, dict):
+        return entry.get("id") or entry.get("name") or entry.get("model_id")
+    return None
+
+
 async def discover_models(backend: BackendConfig, outbound_proxy: str | None = None, *, provider_factories=None) -> list[dict]:
     builtins = builtin_models(backend.type, provider_factories)
     try:
@@ -91,6 +103,9 @@ async def discover_models(backend: BackendConfig, outbound_proxy: str | None = N
     except (ValueError, TypeError) as exc:
         raise GatewayError("Check the backend Base URL and model-list options.", code="invalid_config", status_code=422) from exc
     discovered: dict[str, dict] = {}
+    # Entries no model can be configured as (no id, whitespace, "auto"): skipped, so one odd entry in a relay's
+    # list of hundreds does not void the rest
+    skipped: list[str] = []
     params: dict[str, str] = {}
     pages: set[str] = set()
     try:
@@ -107,27 +122,40 @@ async def discover_models(backend: BackendConfig, outbound_proxy: str | None = N
                 if not isinstance(entries, list):
                     raise ValueError("Expected a model list.")
                 for entry in entries:
-                    model_id = entry if isinstance(entry, str) else entry.get("id") or entry.get("name") or entry.get("model_id")
+                    model_id = _entry_id(entry)
                     if isinstance(model_id, str) and backend.type == "google":
                         model_id = model_id.removeprefix("models/")
                     if not _valid_model_id(model_id):
-                        raise ValueError("Invalid model id.")
+                        skipped.append(str(model_id if model_id is not None else entry)[:80])
+                        continue
                     modalities = [modality for modality, models in builtins.items() if model_id in models]
                     discovered[model_id] = {"id": model_id, "modalities": modalities}
                 if isinstance(payload, list):
-                    return list(discovered.values())
+                    break
                 if payload.get("nextPageToken"):
                     params = {"pageToken": str(payload["nextPageToken"])}
                 elif payload.get("next_page_token"):
                     params = {"page_token": str(payload["next_page_token"])}
                 elif payload.get("has_more") and entries:
-                    params = {"after": str(entries[-1]["id"])}
+                    # The cursor is the upstream's own last id, usable as a model id or not
+                    cursor = _entry_id(entries[-1])
+                    if not isinstance(cursor, str) or not cursor:
+                        raise ValueError("No pagination cursor.")
+                    params = {"after": cursor}
                 else:
-                    return list(discovered.values())
+                    break
                 marker = str(params)
                 if marker in pages:
                     raise ValueError("Repeated pagination token.")
                 pages.add(marker)
+            else:
+                raise GatewayError("The upstream model list exceeded the pagination limit. Use manual entry for "
+                                   "additional models.", code="model_discovery_failed", status_code=502)
+            if skipped:
+                log.warning("model_discovery_entries_skipped", backend=backend.name, kept=len(discovered),
+                            skipped=len(skipped), examples=skipped[:5])
+                if not discovered:
+                    raise ValueError("No usable model ids.")
     except (httpx.TimeoutException, TimeoutError) as exc:
         raise GatewayError("The upstream models API timed out. You can still use built-in models or manual entry.",
                            code="model_discovery_failed", status_code=504) from exc
@@ -136,5 +164,4 @@ async def discover_models(backend: BackendConfig, outbound_proxy: str | None = N
         raise GatewayError("Could not read the upstream model list. Check the models API path and response format, "
                            "or use built-in models / manual entry.",
                            code="model_discovery_failed", status_code=502) from exc
-    raise GatewayError("The upstream model list exceeded the pagination limit. Use manual entry for additional models.",
-                       code="model_discovery_failed", status_code=502)
+    return list(discovered.values())

@@ -253,6 +253,36 @@ def test_discovery_pool_auth_custom_path_and_sanitized_error(admin_client):
 
 
 @respx.mock
+def test_discovery_skips_entries_that_cannot_be_model_ids(admin_client):
+    # An OpenAI-compatible relay listing hundreds of models: one id with a space, "auto" or no id at all
+    # must not void the rest of the list.
+    body = {"name": "draft", "type": "fake", "base_url": "https://relay.example/v1", "api_key": "draft-secret"}
+    listed = [{"id": "Qwen3-VL-Plus", "object": "model", "active": True, "created": 1765164231, "owned_by": "system"},
+              {"id": "Qwen 3 Max", "object": "model"}, {"id": "auto"}, {"object": "model"}, None, 42,
+              {"id": "x" * 300}, {"id": "fake-image-1", "object": "model"}]
+    route = respx.get("https://relay.example/v1/models").mock(
+        return_value=httpx.Response(200, json={"object": "list", "data": listed}))
+    response = admin_client.post(ROOT + "/backends/discover-models", headers=ADMIN, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"data": [{"id": "Qwen3-VL-Plus", "modalities": []},
+                                        {"id": "fake-image-1", "modalities": ["image"]}]}
+    # A cursor is still the upstream's own last id, even when that entry is skipped
+    route.mock(side_effect=[httpx.Response(200, json={"data": [{"id": "a"}, {"id": "b c"}], "has_more": True}),
+                            httpx.Response(200, json={"data": [{"id": "d"}]})])
+    response = admin_client.post(ROOT + "/backends/discover-models", headers=ADMIN, json=body)
+    assert response.status_code == 200, response.text
+    assert [entry["id"] for entry in response.json()["data"]] == ["a", "d"]
+    assert route.calls[-1].request.url.params["after"] == "b c"
+    # Nothing usable at all is still a list the gateway could not read
+    route.mock(side_effect=None, return_value=httpx.Response(200, json={"data": [{"name": "has space"}, None]}))
+    response = admin_client.post(ROOT + "/backends/discover-models", headers=ADMIN, json=body)
+    assert response.status_code == 502 and "draft-secret" not in response.text
+    # An empty list is an answer, not an error
+    route.mock(return_value=httpx.Response(200, json={"object": "list", "data": []}))
+    assert admin_client.post(ROOT + "/backends/discover-models", headers=ADMIN, json=body).json() == {"data": []}
+
+
+@respx.mock
 @pytest.mark.parametrize("provider_type,url,header,model,payload", [
     ("google", "https://generativelanguage.googleapis.com/v1beta/models", "x-goog-api-key", "imagen-future",
      {"models": [{"name": "models/imagen-future"}]}),
