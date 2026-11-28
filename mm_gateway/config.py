@@ -708,6 +708,11 @@ class Settings:
              ("STABILITY_IMAGE_BASE_URL", "STABILITY_VIDEO_BASE_URL"),
              ("STABILITY_IMAGE_MODEL", "STABILITY_VIDEO_MODEL"),
              ("STABILITY_API_KEY", "STABILITY_BASE_URL", "STABILITY_MODEL"), _NO_TRIPLE),
+            # Vidu: https://api.vidu.com by default; mainland-China accounts set VIDU_BASE_URL=https://api.vidu.cn.
+            ("vidu", ("VIDU_IMAGE_API_KEY", "VIDU_VIDEO_API_KEY"),
+             ("VIDU_IMAGE_BASE_URL", "VIDU_VIDEO_BASE_URL"),
+             ("VIDU_IMAGE_MODEL", "VIDU_VIDEO_MODEL"),
+             ("VIDU_API_KEY", "VIDU_BASE_URL", "VIDU_MODEL"), _NO_TRIPLE),
             # Music-only providers. They carry no image/video triple.
             ("elevenlabs", _NO_PAIR, _NO_PAIR, _NO_PAIR,
              ("ELEVENLABS_API_KEY", "ELEVENLABS_BASE_URL", "ELEVENLABS_MODEL"),

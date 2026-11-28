@@ -87,7 +87,13 @@ Two more flags tell a client how to shape a request: `exclusive_frames_and_refer
 `last_frame` cannot be combined with reference images, videos or audio in one request: the adapter keeps the frames
 and drops the references, so the client chooses the mode) and `supports_negative_prompt: false` (the model has no
 negative prompt field: `negative_prompt` is [merged into the prompt](unification.md#best-effort)). The first is documented for
-Wan 3.0, Seedance 2.x and MiniMax H3, the second for Wan 3.0 and Gemini Omni Flash.
+Wan 3.0, Seedance 2.x, MiniMax H3 and the Vidu models with both modes, the second for Wan 3.0, Gemini Omni Flash
+and Vidu.
+
+`min_input_images` marks a model that cannot work from the prompt alone (image-to-video, first-last-frame or
+reference-only): a request with fewer input images never routes to it. Vidu documents it for every model without
+text-to-video (viduq4-preview, viduq3-pro-fast, viduq3, viduq3-mix/-ad/-drama, viduq2-pro/-pro-fast/-turbo,
+viduq1-classic and vidu2.0) and for viduq1 images (reference-to-image only).
 
 ## Capabilities: multi-shot and enhancement
 

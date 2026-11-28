@@ -48,6 +48,7 @@ BEST_EFFORT_NATIVE: dict[str, dict[str, frozenset[str]]] = {
                                 "response_format", "output_format", "strength", "input_images"}),
         "openrouter": frozenset({"n", "quality", "seed", "output_format", "output_compression", "background",
                                  "input_images"}),
+        "vidu": frozenset({"seed", "input_images"}),
     },
     "video": {
         "seedance": frozenset({"seed", "generate_audio", "camera_fixed", "watermark", "return_last_frame",
@@ -66,6 +67,14 @@ BEST_EFFORT_NATIVE: dict[str, dict[str, frozenset[str]]] = {
         "svd": frozenset({"seed", "guidance_scale", "motion_intensity", "output_format"}),
         "minimax": frozenset(),
         "openrouter": frozenset({"seed", "generate_audio"}),
+        # Vidu, by what a model's surfaces document (providers/vidu.py best_effort_family): Q1 adds a watermark and
+        # movement amplitude (motion intensity), Vidu 2.0 has movement but no audio switch, and viduq3-mix, -ad and
+        # viduq2-pro-fast have no audio switch. Where one surface of a model lacks a field its family carries (Q2's
+        # first-last frames have no audio switch), the adapter drops the value and logs it.
+        "vidu": frozenset({"seed", "generate_audio"}),
+        "vidu-q1": frozenset({"seed", "generate_audio", "watermark", "motion_intensity"}),
+        "vidu2.0": frozenset({"seed", "motion_intensity"}),
+        "vidu-no-audio-switch": frozenset({"seed"}),
     },
     "music": {
         "mureka": frozenset({"negative_prompt"}),
@@ -77,7 +86,7 @@ BEST_EFFORT_NATIVE: dict[str, dict[str, frozenset[str]]] = {
 
 _MUSIC_OTHER = {"minimax", "elevenlabs", "acestep"}
 _SAME_NAME = {
-    "image": {"openai", "xai", "flux", "stability", "openrouter"},
+    "image": {"openai", "xai", "flux", "stability", "openrouter", "vidu"},
     "video": {"xai", "minimax", "openrouter"},
 }
 
@@ -115,6 +124,10 @@ def family_of(provider: str | None, model: str | None, modality: str) -> str | N
             return "veo-vertex" if provider == "vertex" else "veo-gemini"
         if provider == "stability":
             return "svd"
+        if provider == "vidu":
+            from mm_gateway.providers.vidu import best_effort_family  # noqa: PLC0415 (adapters load on demand)
+
+            return best_effort_family(model)
     elif modality == "music":
         if provider in ("mureka", "udioapi"):
             return provider

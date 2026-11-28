@@ -93,6 +93,13 @@ backends:
     type: google
     api_key: ${GOOGLE_API_KEY:}
     tags: [prod]
+  # Vidu video (Q4 preview, Q3, Q2, Q1, 2.0) and images (Q2, Q1). Mainland-China
+  # accounts use https://api.vidu.cn.
+  - name: vidu
+    type: vidu
+    api_key: ${VIDU_API_KEY:}
+    base_url: ${VIDU_BASE_URL:https://api.vidu.com}
+    tags: [prod]
   # Speech can have its own credentials, presets and routing defaults.
   - name: speech-primary
     type: openai

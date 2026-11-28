@@ -206,6 +206,8 @@ class TestAttempts:
             ("dashscope", "wan2.6-t2v", "video"), ("openai", "sora-2", "video"), ("google", "veo-3.1", "video"),
             ("vertex", "gemini-omni-1.1-flash", "video"), ("xai", "grok-imagine-video", "video"),
             ("stability", "svd", "video"), ("minimax", "MiniMax-H3", "video"), ("openrouter", "any", "video"),
+            ("vidu", "viduq2", "image"), ("vidu", "viduq3-pro", "video"), ("vidu", "viduq1", "video"),
+            ("vidu", "vidu2.0", "video"), ("vidu", "viduq3-mix", "video"),
             ("mureka", "any", "music"), ("udioapi", "any", "music"), ("vertex", "lyria-2", "music"),
             ("minimax", "music-2.6", "music"),
         ]

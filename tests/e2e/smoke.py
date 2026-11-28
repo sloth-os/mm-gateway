@@ -136,6 +136,11 @@ PROVIDERS: list[tuple[str, str, str, str, str, str, str, str, str, str, str, str
     ("minimax", "", "", "", "",
      "MINIMAX_VIDEO_API_KEY", "MINIMAX_VIDEO_BASE_URL", "MINIMAX_VIDEO_MODEL", "gateway-video-minimax",
      "MINIMAX_MUSIC_API_KEY", "MINIMAX_MUSIC_BASE_URL", "MINIMAX_MUSIC_MODEL", "gateway-music-minimax"),
+    # The smoke sends a prompt alone, so the pinned Vidu models must take text: viduq3-pro, viduq3-turbo, viduq2 or
+    # viduq1 for video, viduq2 for images.
+    ("vidu", "VIDU_IMAGE_API_KEY", "VIDU_IMAGE_BASE_URL", "VIDU_IMAGE_MODEL", "gateway-image-vidu",
+     "VIDU_VIDEO_API_KEY", "VIDU_VIDEO_BASE_URL", "VIDU_VIDEO_MODEL", "gateway-video-vidu",
+     "", "", "", ""),
     ("udioapi", "", "", "", "",
      "", "", "", "",
      "UDIOAPI_MUSIC_API_KEY", "UDIOAPI_MUSIC_BASE_URL", "UDIOAPI_MUSIC_MODEL", "gateway-music-udio"),

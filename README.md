@@ -650,7 +650,8 @@ store can be injected with `create_app(settings, task_store=...)`.
 
 Supported adapter types are `openai`, `google`, `vertex`, `xai`, `volcengine`,
 `flux`, `openrouter`, `dashscope`, `stability`, `elevenlabs`, `minimax`, `azure`,
-`udioapi`, `mureka`, and `acestep`. See
+`udioapi`, `mureka`, `acestep`, and `vidu` (Vidu video and images; mainland-China
+accounts set `base_url: https://api.vidu.cn`). See
 [`docs/providers/reference.md`](docs/providers/reference.md) for backend wire
 details and [`examples/mm-gateway.yaml`](examples/mm-gateway.yaml) for a larger
 configuration.

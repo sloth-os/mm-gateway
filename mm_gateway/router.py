@@ -261,6 +261,9 @@ def _fits(profile: RequestProfile, limits: ModelLimits) -> tuple[bool, int]:
         if limits.max_input_images is not None and profile.input_image_count > limits.max_input_images:
             return False, 0
         optional_hits += 1
+    # A model that cannot work from the prompt alone (image-to-video or reference-only) needs its images.
+    if limits.min_input_images is not None and profile.input_image_count < limits.min_input_images:
+        return False, 0
 
     # Output count.
     if profile.output_count is not None and limits.max_output_count is not None:

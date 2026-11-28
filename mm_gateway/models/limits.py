@@ -66,6 +66,9 @@ class ModelLimits:
     max_prompt_chars: int | None = None
     max_prompt_tokens: int | None = None
     max_input_images: int | None = None
+    # A model that cannot work from the prompt alone (image-to-video, first-last-frame or reference-only) needs at
+    # least this many input images: a request with fewer never routes to it.
+    min_input_images: int | None = None
     max_output_count: int | None = None
     max_duration_seconds: float | None = None
     min_duration_seconds: float | None = None
@@ -147,7 +150,7 @@ class ModelLimits:
         if self.input_modalities:
             out["input_modalities"] = list(self.input_modalities)
         for key in (
-            "max_prompt_chars", "max_prompt_tokens", "max_input_images",
+            "max_prompt_chars", "max_prompt_tokens", "max_input_images", "min_input_images",
             "max_output_count", "max_duration_seconds", "min_duration_seconds",
             "max_fps", "max_output_longest_side", "max_shots",
             "max_voice_samples", "min_speed", "max_speed",
@@ -190,6 +193,9 @@ def _permissive(modality: str) -> ModelLimits:
 
 
 _LIMITS: dict[str, ModelLimits] = {}
+# An id one provider serves in two modalities (Vidu's viduq2 and viduq1 make videos and images): its entry for the
+# second modality, consulted before ``_LIMITS``.
+_MODALITY_LIMITS: dict[tuple[str, str], ModelLimits] = {}
 
 # --------------------------------------------------------------------------- #
 # OpenAI
@@ -980,6 +986,152 @@ _LIMITS["MiniMax-H3-Max"] = replace(_minimax_h3, supported_sizes=("480P", "768P"
           "disabled|balanced|quality.")
 
 # --------------------------------------------------------------------------- #
+# Vidu (Shengshu): Q4 preview, Q3, Q2, Q1 and 2.0 video; Q2 and Q1 images
+# --------------------------------------------------------------------------- #
+# Each mode is its own surface (text2video, img2video, start-end2video, reference2video) and a model serves only some,
+# so a model with no text-to-video needs an image (min_input_images). Frames and references are exclusive modes (the
+# adapter keeps the frames). Durations, resolutions and prompt lengths differ by surface: an entry spans its surfaces,
+# its notes say which takes what, and the adapter (providers/vidu.py VIDEO_MODELS) moves a value to the nearest the
+# surface takes. 24 fps (Vidu 2.0: 32); a 1080p frame's longest side is 1920. Checked against the model map and the
+# API reference on 2026-11-28, with the China site's reference for viduq3-turbo's and viduq2's plain reference images.
+# Vidu prices in credits bought in RMB, so no price is built in: operators set theirs in catalog.models (one entry
+# prices viduq2 and viduq1 in both modalities, with per_second and per_image).
+_VIDU = "https://platform.vidu.com/docs"
+_VIDU_MODEL_MAP = f"{_VIDU}/overview/model-map"
+_VIDU_Q4 = f"{_VIDU}/api-reference/video-models/vidu-q4-preview"
+_VIDU_Q3 = f"{_VIDU}/api-reference/video-models/vidu-q3"
+_VIDU_Q2 = f"{_VIDU}/api-reference/video-models/vidu-q2"
+_VIDU_Q1 = f"{_VIDU}/api-reference/video-models/vidu-q1"
+_VIDU_CN = "https://platform.vidu.cn/docs/api-reference/video-models"
+_VIDU_RATIOS = ("16:9", "9:16", "1:1", "3:4", "4:3")
+_vidu = ModelLimits(
+    modality="video", input_modalities=(_TEXT, _IMAGE), max_output_count=1, max_fps=24,
+    supports_negative_prompt=False, supports_reference_video=False, supports_reference_audio=False,
+)
+_LIMITS["viduq4-preview"] = replace(_vidu,
+    input_modalities=(_TEXT, _IMAGE, _AUDIO), min_input_images=1, max_input_images=15, max_prompt_chars=20000,
+    min_duration_seconds=3, max_duration_seconds=16, aspect_ratios=_VIDU_RATIOS,
+    supported_sizes=("540p", "720p", "1080p", "2K", "4K"), max_output_longest_side=3840,
+    supports_first_frame=True, supports_last_frame=False, supports_reference_image=True,
+    supports_reference_audio=True, exclusive_frames_and_references=True, supports_audio_output=True,
+    notes="Preview (2026-10-07): image-to-video and reference-to-video (1-15 images and up to 3 voice clips, mp3 of "
+          "3-12 s) with sound; no text-to-video or last frame. 3-16 s; 540p/720p (default)/1080p/2K/4K; prompts up "
+          "to 20,000 characters.",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU_Q4}/image-to-video", f"{_VIDU_Q4}/reference-to-video"))
+_LIMITS["viduq3-pro"] = replace(_vidu,
+    max_input_images=2, max_prompt_chars=20000, min_duration_seconds=1, max_duration_seconds=16,
+    aspect_ratios=_VIDU_RATIOS, supported_sizes=("540p", "720p", "1080p"), max_output_longest_side=1920,
+    supports_first_frame=True, supports_last_frame=True, supports_reference_image=False, supports_audio_output=True,
+    notes="Text-to-video, image-to-video and first-last frame with sound (the audio switch is on by default) and smart "
+          "shot switching; no references. 1-16 s; 540p/720p (default)/1080p; prompts up to 20,000 characters.",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU_Q3}/text-to-video", f"{_VIDU_Q3}/image-to-video",
+                 f"{_VIDU_Q3}/start-end-to-video"))
+_LIMITS["viduq3-pro-fast"] = replace(_LIMITS["viduq3-pro"],
+    min_input_images=1, aspect_ratios=(), supported_sizes=("720p", "1080p"),
+    notes="Faster viduq3-pro: image-to-video and first-last frame with sound; no text-to-video or references. 1-16 s; "
+          "720p (default)/1080p; prompts up to 20,000 characters.",
+    source_urls=(f"{_VIDU_Q3}/image-to-video", f"{_VIDU_Q3}/start-end-to-video", f"{_VIDU}/overview/pricing"))
+_LIMITS["viduq3-turbo"] = replace(_LIMITS["viduq3-pro"],
+    max_input_images=7, supports_reference_image=True, exclusive_frames_and_references=True,
+    notes="Every mode, faster than viduq3-pro: text-to-video, image-to-video, first-last frame and reference-to-video "
+          "(1-7 images) with sound. 1-16 s (references 3-16 s); 540p/720p (default)/1080p; prompts up to 20,000 "
+          "characters (text-to-video and references 5,000).",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU_Q3}/text-to-video", f"{_VIDU_Q3}/image-to-video",
+                 f"{_VIDU_Q3}/start-end-to-video", f"{_VIDU_Q3}/reference-to-video",
+                 f"{_VIDU_CN}/vidu-q3/reference-to-video"))
+_vidu_q3_reference = replace(_vidu,
+    min_input_images=1, max_input_images=7, max_prompt_chars=5000, min_duration_seconds=3, max_duration_seconds=16,
+    aspect_ratios=_VIDU_RATIOS, supported_sizes=("540p", "720p", "1080p"), max_output_longest_side=1920,
+    supports_first_frame=False, supports_last_frame=False, supports_reference_image=True, supports_audio_output=True,
+    notes="Reference-to-video only (1-7 images) with sound, smart shot switching and subjects kept consistent across "
+          "shots. 3-16 s; 540p/720p (default)/1080p; prompts up to 5,000 characters.",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU_Q3}/reference-to-video"))
+_LIMITS["viduq3"] = _vidu_q3_reference
+_LIMITS["viduq3-mix"] = replace(_vidu_q3_reference,
+    input_modalities=(_TEXT, _IMAGE, _AUDIO), supports_reference_audio=True, max_duration_seconds=15,
+    supported_sizes=("720p", "1080p"),
+    notes="Reference-to-video only, the best-balanced Q3: 1-7 images and 1-3 voice clips (mp3 of 3-12 s) with sound; "
+          "no audio switch or off-peak mode. 3-15 s; 720p (default)/1080p; prompts up to 5,000 characters.")
+_LIMITS["viduq3-ad"] = replace(_LIMITS["viduq3-mix"],
+    supports_audio_output=None,
+    notes="Advertising fine-tune, reference-to-video only: 1-7 images (avoid near-duplicates) and 1-3 voice clips; "
+          "smart shot switching for 5-8 s ad clips; no audio switch. 3-15 s; 720p (default)/1080p; prompts up to "
+          "5,000 characters.")
+_LIMITS["viduq3-drama"] = replace(_LIMITS["viduq3-mix"],
+    aspect_ratios=("16:9", "9:16"),
+    notes="Comic-drama fine-tune, reference-to-video only: 1-7 images and 1-3 voice clips with dialogue and sound "
+          "(the audio switch is on by default). 3-15 s (default 8); 720p/1080p (default); 16:9 or 9:16; prompts up "
+          "to 5,000 characters.")
+_LIMITS["viduq2-pro"] = replace(_vidu,
+    input_modalities=(_TEXT, _IMAGE, _VIDEO), min_input_images=1, max_input_images=7, max_prompt_chars=5000,
+    min_duration_seconds=1, max_duration_seconds=10, aspect_ratios=_VIDU_RATIOS,
+    supported_sizes=("360p", "540p", "720p", "1080p"), max_output_longest_side=1920,
+    supports_first_frame=True, supports_last_frame=True, supports_reference_image=True, supports_reference_video=True,
+    exclusive_frames_and_references=True, supports_audio_output=True,
+    notes="Image-to-video (prompts up to 2,000 characters; sound when asked), first-last frame (360p-1080p) and "
+          "reference-to-video from 1-7 images, or 1-4 images with reference videos (one of 8 s or two of 5 s) to edit "
+          "or replace; no text-to-video. 1-10 s; 540p/720p (default)/1080p.",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU_Q2}/image-to-video", f"{_VIDU_Q2}/start-end-to-video",
+                 f"{_VIDU_Q2}/reference-to-video"))
+_LIMITS["viduq2-turbo"] = replace(_LIMITS["viduq2-pro"],
+    input_modalities=(_TEXT, _IMAGE), max_input_images=2, aspect_ratios=(), supports_reference_image=False,
+    supports_reference_video=False, exclusive_frames_and_references=None,
+    notes="Fast image-to-video (prompts up to 2,000 characters; sound when asked) and first-last frame (360p-1080p); "
+          "no text-to-video or references. 1-10 s; 540p/720p (default)/1080p.",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU_Q2}/image-to-video", f"{_VIDU_Q2}/start-end-to-video"))
+_LIMITS["viduq2-pro-fast"] = replace(_LIMITS["viduq2-turbo"],
+    supported_sizes=("720p", "1080p"), supports_audio_output=None,
+    notes="Lowest-priced Q2, 2-3x faster than viduq2-turbo: image-to-video and first-last frame; no text-to-video, "
+          "references or audio switch. 1-10 s; 720p (default)/1080p.",
+    source_urls=(f"{_VIDU_Q2}/start-end-to-video", f"{_VIDU}/api-reference/updates", f"{_VIDU}/overview/pricing"))
+_LIMITS["viduq2"] = replace(_vidu,
+    max_input_images=7, max_prompt_chars=5000, min_duration_seconds=1, max_duration_seconds=10,
+    aspect_ratios=_VIDU_RATIOS, supported_sizes=("540p", "720p", "1080p"), max_output_longest_side=1920,
+    supports_first_frame=False, supports_last_frame=False, supports_reference_image=True, supports_audio_output=True,
+    notes="Text-to-video (sound by default) and reference-to-video from 1-7 images (silent); no frames. 1-10 s; "
+          "540p/720p (default)/1080p; prompts up to 5,000 characters.",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU_Q2}/text-to-video", f"{_VIDU_Q2}/reference-to-video",
+                 f"{_VIDU_CN}/vidu-q2/reference-to-video"))
+_LIMITS["viduq1"] = replace(_vidu,
+    max_input_images=7, max_prompt_chars=5000, min_duration_seconds=5, max_duration_seconds=5,
+    aspect_ratios=_VIDU_RATIOS, supported_sizes=("1080p",), max_output_longest_side=1920,
+    supports_first_frame=True, supports_last_frame=True, supports_reference_image=True,
+    exclusive_frames_and_references=True, supports_audio_output=True,
+    notes="Every mode: text-to-video, image-to-video (prompts up to 2,000 characters), first-last frame and "
+          "reference-to-video (1-7 images); 5 s at 1080p; sound when asked on text- and image-to-video; watermark and "
+          "movement amplitude.",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU_Q1}/text-to-video", f"{_VIDU_Q1}/image-to-video",
+                 f"{_VIDU_Q1}/start-end-to-video", f"{_VIDU_Q1}/reference-to-video"))
+_LIMITS["viduq1-classic"] = replace(_LIMITS["viduq1"],
+    min_input_images=1, max_input_images=2, aspect_ratios=(), supports_reference_image=False,
+    exclusive_frames_and_references=None,
+    notes="Richer transitions and camera movement than viduq1: image-to-video (prompts up to 2,000 characters; sound "
+          "when asked) and first-last frame; no text-to-video or references. 5 s at 1080p; watermark and movement "
+          "amplitude.",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU_Q1}/image-to-video", f"{_VIDU_Q1}/start-end-to-video"))
+_LIMITS["vidu2.0"] = replace(_vidu,
+    min_input_images=1, max_input_images=7, min_duration_seconds=4, max_duration_seconds=8, max_fps=32,
+    aspect_ratios=_VIDU_RATIOS, supported_sizes=("360p", "720p", "1080p"), max_output_longest_side=1920,
+    supports_first_frame=True, supports_last_frame=True, supports_reference_image=True,
+    exclusive_frames_and_references=True,
+    notes="Fast: image-to-video and first-last frame (4 or 8 s, 8 s at 720p only) and reference-to-video (1-7 "
+          "images, 4 s at 360p/720p); no text-to-video; 32 fps; 360p/720p/1080p; movement amplitude.",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU}/overview/pricing", f"{_VIDU}/overview/faq",
+                 f"{_VIDU}/api-reference/updates"))
+# Images (POST /ent/v2/reference2image) under the same ids: viduq2 and viduq1 are image models too.
+_MODALITY_LIMITS[("viduq2", "image")] = ModelLimits(
+    modality="image", input_modalities=(_TEXT, _IMAGE), supports_image_to_image=True, max_input_images=7,
+    max_output_count=1, max_prompt_chars=2000,
+    aspect_ratios=("16:9", "9:16", "1:1", "3:4", "4:3", "21:9", "2:3", "3:2"), supported_sizes=("1080p", "2K", "4K"),
+    notes="Text-to-image, image editing and reference-to-image from 0-7 images; one image per task; 1080p "
+          "(default)/2K/4K. With input images and no ratio the output keeps the first image's (aspect_ratio auto).",
+    source_urls=(_VIDU_MODEL_MAP, f"{_VIDU}/api-reference/image-generation"),
+)
+_MODALITY_LIMITS[("viduq1", "image")] = replace(_MODALITY_LIMITS[("viduq2", "image")],
+    min_input_images=1, aspect_ratios=_VIDU_RATIOS, supported_sizes=("1080p",),
+    notes="Reference-to-image only, from 1-7 images; one image per task at 1080p.")
+
+# --------------------------------------------------------------------------- #
 # ElevenLabs (music)
 # --------------------------------------------------------------------------- #
 _LIMITS["music_v1"] = ModelLimits(
@@ -1158,9 +1310,10 @@ def limits_for(model: str, modality: str) -> ModelLimits:
     Falls back to a maximally-permissive entry when the model has no explicit
     entry (e.g. an operator-pinned brand-new id), so routing never rejects a
     configured model purely for lacking documented limits. The modality is
-    forced to the caller's requested modality in that fallback.
+    forced to the caller's requested modality in that fallback. An id served in two modalities has an entry per
+    modality (``_MODALITY_LIMITS``).
     """
-    entry = _LIMITS.get(model)
+    entry = _MODALITY_LIMITS.get((model, modality)) or _LIMITS.get(model)
     if entry is None:
         return _permissive(modality)
     if entry.modality != modality:

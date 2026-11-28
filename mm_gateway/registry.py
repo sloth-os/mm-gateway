@@ -55,6 +55,7 @@ _PROVIDER_CLASSES: dict[str, str] = {
     "udioapi": "UdioApiProvider",
     "mureka": "MurekaProvider",
     "acestep": "AceStepProvider",
+    "vidu": "ViduProvider",
 }
 
 # Gateway-friendly model aliases -> (backend type, real_model). Lets clients call
@@ -86,6 +87,10 @@ _MODEL_ALIASES: dict[str, tuple[str, str]] = {
     # both aliases resolve to the same omni model id.
     "gateway-video-seedance-2": ("volcengine", "doubao-seedance-2-0-260128"),
     "gateway-video-seedance-2-i2v": ("volcengine", "doubao-seedance-2-0-260128"),
+    # Vidu: viduq3-turbo is the Q3 model that serves every mode (text, first frame, first+last frame, references);
+    # viduq2 makes images from text, edits and references.
+    "gateway-video-vidu": ("vidu", "viduq3-turbo"),
+    "gateway-image-vidu": ("vidu", "viduq2"),
     # Music aliases (Gemini Lyria 3 is the front-end shape; each backend serves a
     # stable id under a friendlier name).
     "gateway-audio-pro": ("openai", "gpt-4o-mini-tts"),
