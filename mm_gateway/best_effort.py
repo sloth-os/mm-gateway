@@ -32,8 +32,8 @@ class Adjustment:
 # durations are not listed: every family takes them in some form, and out-of-range values are translated below.
 BEST_EFFORT_NATIVE: dict[str, dict[str, frozenset[str]]] = {
     "image": {
-        "seedream": frozenset({"seed", "guidance_scale", "watermark", "response_format", "output_format",
-                               "input_images"}),
+        # Seedream 4.0-5.5 have no seed or guidance_scale (Seedream 3.0's, offline since 2026-05-11)
+        "seedream": frozenset({"watermark", "response_format", "output_format", "input_images"}),
         "dashscope-generation": frozenset({"negative_prompt", "n", "seed", "watermark", "input_images"}),
         "dashscope-synthesis": frozenset({"negative_prompt", "n", "seed", "watermark", "input_images"}),
         "openai": frozenset({"n", "quality", "style", "response_format", "output_format", "output_compression",
@@ -52,6 +52,8 @@ BEST_EFFORT_NATIVE: dict[str, dict[str, frozenset[str]]] = {
     "video": {
         "seedance": frozenset({"seed", "generate_audio", "camera_fixed", "watermark", "return_last_frame",
                                "frame_count"}),
+        # Seed, camera_fixed and frames are Seedance 1.0 parameters (ModelArk's video API lists only 1.0 pro for them)
+        "seedance-2": frozenset({"generate_audio", "watermark", "return_last_frame"}),
         "wan3": frozenset({"seed", "generate_audio", "watermark", "prompt_extend"}),
         "happyhorse": frozenset({"seed", "watermark"}),
         "wan2.7-i2v": frozenset({"negative_prompt", "seed", "watermark", "prompt_extend"}),
@@ -98,7 +100,7 @@ def family_of(provider: str | None, model: str | None, modality: str) -> str | N
             return "gemini-vertex" if provider == "vertex" else "gemini"
     elif modality == "video":
         if provider == "volcengine":
-            return "seedance"
+            return "seedance-2" if "seedance-2" in model else "seedance"
         if provider == "dashscope":
             if model.startswith("wan3"):
                 return "wan3"

@@ -3,17 +3,18 @@
 Both modalities are served by the same ``AsyncArk`` client:
 
 * **Image** (Seedream) via ``client.images.generate`` — OpenAI-compatible.
-* **Video** (Seedance 1.0 and 2.0) via ``client.content_generation.tasks`` — the
+* **Video** (Seedance 2.x; 1.0 is offline) via ``client.content_generation.tasks`` — the
   typed wrapper around ``POST/GET /contents/generations/tasks``. A single model
   id (e.g. ``doubao-seedance-2-0-260128``) serves text-to-video,
   image-to-video and reference-to-video; the *content parts* decide the mode
   (a ``text`` part for the prompt, ``image_url`` parts with roles like
   ``first_frame`` / ``last_frame`` / ``reference_image``, and ``video_url`` /
-  ``audio_url`` parts for Seedance 2.0 multi-modal references).
+  ``audio_url`` parts for Seedance 2.x multi-modal references).
 """
 
 from __future__ import annotations
 
+import math
 import time
 from typing import Any, ClassVar
 
@@ -24,10 +25,10 @@ from mm_gateway.core.base import ImageProvider, VideoProvider
 from mm_gateway.core.exceptions import ProviderNotConfiguredError, ProviderRequestError, TaskFailedError
 from mm_gateway.observability.httplog import backend_event_hooks
 from mm_gateway.observability.logging import get_logger
-from mm_gateway.providers._dimensions import aspect_ratio, pixel_size, video_resolution
+from mm_gateway.providers._dimensions import aspect_ratio, pixel_size
 from mm_gateway.providers._http import proxy_kwargs
 from mm_gateway.providers._sync_image import SyncImageTaskMixin
-from mm_gateway.providers._video_content import frames_over_references
+from mm_gateway.providers._video_content import frames_over_references, has_frame
 from mm_gateway.schemas.image import (
     ImageData,
     ImageUsage,
@@ -54,22 +55,43 @@ _STATUS_MAP = {
     "cancelled": "cancelled",
 }
 
+# Seedance resolution tiers by frame area: a tier's frames have about the same pixel count at every ratio (854x480
+# and 640x640 at 480p, 1280x720 and 960x960 at 720p, 1920x1080 and 1440x1440 at 1080p, 3840x2160 and 2880x2880 at
+# 4k in the video API's pixel tables), so dimensions pick the tier nearest their area. A short side would not:
+# 960x960 is 720p, and 2160 has no "2160p" on Ark.
+_SEEDANCE_TIERS = (("480p", 854 * 480), ("720p", 1280 * 720), ("1080p", 1920 * 1080), ("4k", 3840 * 2160))
+
+
+def _seedance_resolution(request: UnifiedVideoRequest) -> str | None:
+    """Ark's ``resolution`` (480p, 720p, 1080p or 4k) for the request's resolution or dimensions."""
+    if request.resolution:
+        value = request.resolution.strip().lower()
+        return "4k" if value == "2160p" else value
+    if not request.width or not request.height:
+        return None
+    area = request.width * request.height
+    return min(_SEEDANCE_TIERS, key=lambda tier: abs(math.log(area / tier[1])))[0]
+
 
 class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
     name = "volcengine"
     image_models: ClassVar[list[str]] = [
+        "doubao-seedream-5-5-261028",
         "doubao-seedream-5-0-pro-260628",
         "doubao-seedream-5-0-flash-260915",
+        "doubao-seedream-4-0-260415",
+        # Offline since 2026-11-24 and 2026-05-11.
         "doubao-seedream-4-0-250828",
         "doubao-seedream-3-0-t2i-250415",
     ]
     video_models: ClassVar[list[str]] = [
         # Seedance 2.x — one omni model per tier; the content parts pick t2v / i2v / r2v.
         "doubao-seedance-2-5-260628",
+        "doubao-seedance-2-5-flash-261115",
         "doubao-seedance-2-0-260128",
         "doubao-seedance-2-0-fast-260128",
         "doubao-seedance-2-0-mini-260615",
-        # Seedance 1.0 — distinct t2v / i2v model ids.
+        # Seedance 1.0 — distinct t2v / i2v model ids; offline since 2026-11-24 and 2026-05-11.
         "doubao-seedance-1-0-pro-250528",
         "doubao-seedance-1-0-lite-i2v-250428",
     ]
@@ -99,10 +121,7 @@ class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
             kwargs["size"] = size
         if request.response_format:
             kwargs["response_format"] = request.response_format
-        if request.seed is not None:
-            kwargs["seed"] = request.seed
-        if request.guidance_scale is not None:
-            kwargs["guidance_scale"] = request.guidance_scale
+        # No Seedream since 3.0 (offline) takes seed or guidance_scale: best_effort reports them dropped.
         if request.watermark is not None:
             kwargs["watermark"] = request.watermark
         if request.output_format:
@@ -139,8 +158,9 @@ class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         # On Seedance 2.x, first frame, first+last frame and multimodal
         # references are exclusive modes: a request with a frame keeps it and
         # drops the references.
+        seedance2 = "seedance-2" in request.model
         parts = list(request.content)
-        if "seedance-2" in request.model:
+        if seedance2:
             parts, dropped = frames_over_references(request)
             if dropped:
                 log.info("volcengine_seedance_references_dropped_for_frames",
@@ -149,14 +169,15 @@ class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         kwargs: dict[str, Any] = {"model": request.model, "content": content}
         if request.duration is not None:
             kwargs["duration"] = int(request.duration)
-        if resolution := video_resolution(request):
+        if resolution := _seedance_resolution(request):
             kwargs["resolution"] = resolution
-        if ratio := aspect_ratio(request):
+        ratio = aspect_ratio(request)
+        if ratio and ratio != "adaptive" and "seedance-2-5" in request.model and has_frame(parts):
+            # Seedance 2.5 keeps the first frame's ratio and fails a task that names another one
+            log.info("volcengine_seedance_ratio_left_to_first_frame", model=request.model, ratio=ratio)
+            ratio = None
+        if ratio:
             kwargs["ratio"] = ratio
-        if request.camera_fixed is not None:
-            kwargs["camera_fixed"] = request.camera_fixed
-        if request.seed is not None:
-            kwargs["seed"] = request.seed
         if request.watermark is not None:
             kwargs["watermark"] = request.watermark
         if request.generate_audio is not None:
@@ -165,12 +186,18 @@ class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
             kwargs["callback_url"] = request.callback_url
         if request.return_last_frame is not None:
             kwargs["return_last_frame"] = request.return_last_frame
-        # Seedance-specific knobs the unified model doesn't name.
-        frames = request.frame_count
-        if frames is None:
-            frames = request.extra.get("frames")
-        if frames is not None:
-            kwargs["frames"] = frames
+        # Seedance 1.0 knobs. Seedance 2.x has none of them: best_effort says a fixed camera in the prompt, turns
+        # frames into seconds and reports a seed dropped.
+        if not seedance2:
+            if request.camera_fixed is not None:
+                kwargs["camera_fixed"] = request.camera_fixed
+            if request.seed is not None:
+                kwargs["seed"] = request.seed
+            frames = request.frame_count
+            if frames is None:
+                frames = request.extra.get("frames")
+            if frames is not None:
+                kwargs["frames"] = frames
         if (v := request.extra.get("draft")) is not None:
             kwargs["draft"] = v
         if (v := request.extra.get("service_tier")) is not None:

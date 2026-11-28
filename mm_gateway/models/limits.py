@@ -606,10 +606,15 @@ _LIMITS["flux-2-pro-remix-image"] = _flux_remix
 # --------------------------------------------------------------------------- #
 # Lifecycle: Ark's model-deprecation notice (docs/82379/1350667). deprecated_on is the batch's notification
 # date, retired_on its EOS (service offline) date; generation models are shut down, not migrated.
+# Models, limits and parameters checked against the model list, the image and video APIs and the Seedream / Seedance
+# guides on 2026-11-28.
 _ARK_MODELS = "https://docs.volcengine.com/docs/82379/1330310"
 _ARK_DEPRECATIONS = "https://docs.volcengine.com/docs/82379/1350667"
 _ARK_IMAGE_API = "https://docs.volcengine.com/docs/82379/1541523"
+_ARK_IMAGE_GUIDE = "https://docs.volcengine.com/docs/82379/2742760"
 _ARK_VIDEO_API = "https://docs.volcengine.com/docs/82379/1520757"
+_ARK_SEEDANCE2 = "https://docs.volcengine.com/docs/82379/2291680"
+_ARK_SEEDANCE25 = "https://docs.volcengine.com/docs/82379/2607688"
 _LIMITS["doubao-seedream-3-0-t2i-250415"] = ModelLimits(
     modality="image", input_modalities=(_TEXT,),
     supports_image_to_image=False,
@@ -618,29 +623,53 @@ _LIMITS["doubao-seedream-3-0-t2i-250415"] = ModelLimits(
     notes="T2I only; size explicit W*H, sides in [512, 2048]; default 1024x1024. Offline since 2026-05-11.",
     source_urls=("https://docs.volcengine.com/docs/6492/2172373", _ARK_DEPRECATIONS),
 )
-_LIMITS["doubao-seedream-4-0-250828"] = ModelLimits(
+# Seedream sizes are a tier or WxH bounded by total pixels at a ratio of 1/16-16, so the longest side is the one a
+# 16:1 image of the most pixels has: 16384x1024 (4.0), 11520x720 (5.5), 8595x538 (5.0). None of 4.0-5.5 takes seed
+# or guidance_scale (Seedream 3.0 parameters); background and layer_decomposition_options are not Ark SDK arguments,
+# so they go in extra.extra_body.
+# Seedream 4.0: the only Seedream with group output (references + images <= 15) and streaming; JPEG only.
+_seedream4 = ModelLimits(
     modality="image", input_modalities=(_TEXT, _IMAGE),
-    supports_image_to_image=True, max_input_images=14, max_output_longest_side=4096,
+    supports_image_to_image=True, max_input_images=14, max_output_longest_side=16384,
     supported_sizes=("1K", "2K", "4K", "1024x1024", "1280x720", "2048x2048", "4096x4096"),
-    deprecated_on="2026-09-22", retired_on="2026-11-24",
-    notes="T2I + single/multi-ref image edit (up to 14 reference images; references + group outputs <= 15); "
-          "1K/2K/4K or WxH with 921,600-16,777,216 px and ratio 1/16-16. Goes offline on 2026-11-24 (Ark names "
-          "doubao-seedream-4-0-20260415 as the migration target).",
-    source_urls=(_ARK_IMAGE_API, _ARK_DEPRECATIONS),
+    notes="T2I + single/multi-ref image edit (up to 14 reference images) and group output (references + images "
+          "<= 15); 1K/2K/4K (4K is 5504x3040 at 16:9) or WxH with 921,600-16,777,216 px and ratio 1/16-16, default "
+          "2048x2048; JPEG only; streaming; prompt optimization standard or fast.",
+    source_urls=(_ARK_IMAGE_API, _ARK_IMAGE_GUIDE, _ARK_MODELS),
 )
-# Seedream 5.0 pro / flash: one image per request (no group generation), up to 10 reference images, layer split.
+_LIMITS["doubao-seedream-4-0-260415"] = _seedream4
+# The same model under the dated id the deprecation notice names as Seedream 4.0's migration target.
+_LIMITS["doubao-seedream-4-0-20260415"] = replace(_seedream4,
+    notes="Alias of doubao-seedream-4-0-260415. " + _seedream4.notes)
+_LIMITS["doubao-seedream-4-0-250828"] = replace(_seedream4,
+    deprecated_on="2026-09-22", retired_on="2026-11-24", replacement="doubao-seedream-4-0-260415",
+    notes="Offline since 2026-11-24 (migration target doubao-seedream-4-0-260415, alias "
+          "doubao-seedream-4-0-20260415). " + _seedream4.notes,
+    source_urls=(_ARK_IMAGE_API, _ARK_DEPRECATIONS))
+# Seedream 5.x: one image per request (no group output or streaming), up to 10 reference images, interactive edit
+# (points, boxes, arrows) and layer decomposition.
 _seedream5 = ModelLimits(
     modality="image", input_modalities=(_TEXT, _IMAGE),
-    supports_image_to_image=True, max_input_images=10, max_output_count=1,
+    supports_image_to_image=True, max_input_images=10, max_output_count=1, max_output_longest_side=8595,
     supported_sizes=("1K", "1.5K", "2K"),
     notes="T2I, single-image and multi-reference (up to 10) editing; one image per request; size 1K/1.5K/2K "
-          "(default 2K) or WxH with 921,600-4,624,220 px and ratio 1/16-16; png/jpeg; layer_decomposition and "
-          "transparent backgrounds via extra.",
-    source_urls=(_ARK_IMAGE_API, _ARK_MODELS),
+          "(default 2K) or WxH with 921,600-4,624,220 px and ratio 1/16-16; JPEG (default) or PNG; interactive "
+          "edit; layer_decomposition (1 base image + up to 16 layers) via extra; a transparent background only "
+          "for an edit of one PNG that has alpha (background in extra.extra_body).",
+    source_urls=(_ARK_IMAGE_API, _ARK_IMAGE_GUIDE, _ARK_MODELS),
 )
 _LIMITS["doubao-seedream-5-0-pro-260628"] = _seedream5
 _LIMITS["doubao-seedream-5-0-flash-260915"] = replace(_seedream5,
-    notes="Faster Seedream 5.0 tier with pro's capabilities. " + _seedream5.notes)
+    notes="Faster Seedream 5.0 tier with pro's capabilities (prompt optimization standard only). "
+          + _seedream5.notes)
+_LIMITS["doubao-seedream-5-5-261028"] = replace(_seedream5,
+    max_output_longest_side=11520,
+    notes="Multi-turn editing that keeps unedited pixels; T2I, single-image and multi-reference (up to 10) "
+          "editing; one image per request; size 1K/1.5K/2K (default 2K) or WxH with 921,600-8,294,400 px and ratio "
+          "1/16-16 (3840x2160 at 16:9); PNG (default) or JPEG; native RGBA from text or up to 10 references "
+          "(background auto/transparent/opaque in extra.extra_body); layer_decomposition (1 base image + up to 99 "
+          "layers, max_images 2-100, rich-text OCR) via extra.",
+    source_urls=(_ARK_IMAGE_API, "https://docs.volcengine.com/docs/82379/2833740", _ARK_MODELS))
 _ARK_VIDEO_RATIOS = ("16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive")
 # Seedance 1.0 renders silent video (generate_audio is a Seedance 2.x parameter).
 _seedance1 = ModelLimits(
@@ -654,7 +683,7 @@ _seedance1 = ModelLimits(
 )
 _LIMITS["doubao-seedance-1-0-pro-250528"] = replace(_seedance1,
     deprecated_on="2026-09-22", retired_on="2026-11-24", replacement="doubao-seedance-2-0-mini-260615",
-    notes=_seedance1.notes + " Goes offline on 2026-11-24.",
+    notes=_seedance1.notes + " Offline since 2026-11-24.",
     source_urls=(_ARK_VIDEO_API, _ARK_DEPRECATIONS))
 _LIMITS["doubao-seedance-1-0-lite-i2v-250428"] = replace(_seedance1,
     max_input_images=4, deprecated_on="2026-04-03", retired_on="2026-05-11",
@@ -663,29 +692,42 @@ _LIMITS["doubao-seedance-1-0-lite-i2v-250428"] = replace(_seedance1,
           "reference-image mode. Offline since 2026-05-11.",
     source_urls=(_ARK_DEPRECATIONS,))
 # Seedance 2.x: one omni model per tier; first frame, first+last frame and multimodal references are three
-# mutually exclusive modes, so the adapter keeps the frames and drops the references.
+# mutually exclusive modes, so the adapter keeps the frames and drops the references. The longest side is the 21:9
+# frame of the top tier in the video API's pixel tables: 4398x1886 at 4k, 1470x630 at 720p. No seed, camera_fixed
+# or frames: those are Seedance 1.0 parameters.
 _seedance2 = ModelLimits(
     modality="video", input_modalities=(_TEXT, _IMAGE, _VIDEO, _AUDIO),
     supports_first_frame=True, supports_last_frame=True, supports_reference_image=True,
     supports_reference_video=True, supports_reference_audio=True, supports_audio_output=True,
     exclusive_frames_and_references=True, max_input_images=9,
-    min_duration_seconds=4, max_duration_seconds=15, max_fps=24,
+    min_duration_seconds=4, max_duration_seconds=15, max_fps=24, max_output_longest_side=4398,
     aspect_ratios=_ARK_VIDEO_RATIOS, supported_sizes=("480p", "720p", "1080p", "4k"),
     notes="Omni (T2V/I2V/r2v/edit/extend) with generated audio; references: 9 images, 3 videos and 3 audio clips "
           "(2-15 s each, 15 s in total; audio needs an image or video). 4-15 s or -1 (model chooses); 4k is 10-bit.",
-    source_urls=(_ARK_VIDEO_API, "https://docs.volcengine.com/docs/82379/2291680", _ARK_MODELS),
+    source_urls=(_ARK_VIDEO_API, _ARK_SEEDANCE2, _ARK_MODELS),
 )
 _LIMITS["doubao-seedance-2-0-260128"] = _seedance2
 _LIMITS["doubao-seedance-2-0-fast-260128"] = replace(_seedance2,
-    supported_sizes=("480p", "720p"), notes="Faster Seedance 2.0 tier; 480p/720p. " + _seedance2.notes)
+    supported_sizes=("480p", "720p"), max_output_longest_side=1470,
+    notes="Faster Seedance 2.0 tier; 480p/720p. " + _seedance2.notes)
 _LIMITS["doubao-seedance-2-0-mini-260615"] = replace(_seedance2,
-    supported_sizes=("480p", "720p"), notes="Lowest-cost Seedance 2.0 tier; 480p/720p. " + _seedance2.notes)
-_LIMITS["doubao-seedance-2-5-260628"] = replace(_seedance2,
-    max_input_images=30, max_duration_seconds=30, supported_sizes=("480p", "720p", "1080p"),
-    notes="Omni with generated audio; 4-30 s or -1; references: 30 images, 10 videos and 10 audio clips (30 s in "
-          "total; audio alone works); 1080p is 10-bit; mp4 or mov; draft (preview) mode. Edit, extend and "
-          "first-frame tasks keep the input's ratio (ratio adaptive).",
-    source_urls=(_ARK_VIDEO_API, "https://docs.volcengine.com/docs/82379/2607688", _ARK_MODELS))
+    supported_sizes=("480p", "720p"), max_output_longest_side=1470,
+    notes="Lowest-cost Seedance 2.0 tier; 480p/720p. " + _seedance2.notes)
+# Seedance 2.5 series: a first frame (and an edit or extension) keeps its input's ratio, and any ratio but adaptive
+# fails the task, so the adapter sends no ratio with a frame.
+_seedance25 = replace(_seedance2,
+    max_input_images=30, max_duration_seconds=30,
+    notes="Omni with generated audio; 4-30 s or -1; references: 30 images, 10 videos and 10 audio clips (2-30 s "
+          "each, 30 s in total; audio alone works); 1080p and 4k are 10-bit H.265; mp4 or mov; draft (480p preview) "
+          "mode. First-frame, edit and extend tasks keep the input's ratio (ratio adaptive; an edit also keeps its "
+          "duration, -1).",
+    source_urls=(_ARK_VIDEO_API, _ARK_SEEDANCE25, _ARK_MODELS))
+_LIMITS["doubao-seedance-2-5-260628"] = _seedance25
+_LIMITS["doubao-seedance-2-5-flash-261115"] = replace(_seedance25,
+    max_input_images=10, supported_sizes=("480p", "720p"), max_output_longest_side=1470,
+    notes="Faster Seedance 2.5 tier: 480p/720p; 4-30 s or -1; references: 10 images, 5 videos and 5 audio clips "
+          "(2-30 s each, 30 s in total; audio alone works); mp4 or mov; no draft mode. First-frame, edit and extend "
+          "tasks keep the input's ratio (ratio adaptive; an edit also keeps its duration, -1).")
 
 # --------------------------------------------------------------------------- #
 # Alibaba DashScope (Wanx / Qwen-Image / Wan2.x image + Wan2.1 video)

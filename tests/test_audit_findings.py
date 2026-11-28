@@ -134,7 +134,8 @@ class TestOutputCount:
         request = image_request(n=3, seed=10, model="doubao-seedream-5.0-pro")
         adapted, adjustments = adapt_request(request, "volcengine", "image", limits_for(request.model, "image"))
         assert adapted.n is None and adapted.fan_out == 3
-        assert {a.parameter: a.action for a in adjustments} == {"n": "translated"}
+        # Seedream has no seed field since 3.0: the offset seeds tell generations apart here, Ark never sees them
+        assert {a.parameter: a.action for a in adjustments} == {"n": "translated", "seed": "dropped"}
 
         async def go() -> Any:
             provider = Provider()

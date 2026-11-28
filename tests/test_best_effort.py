@@ -80,10 +80,15 @@ class TestWords:
         kept, _ = adapt_request(request, "openai", "image", limits_for(request.model, "image"))
         assert kept.style == "vivid" and kept.prompt() == "a dog"
 
-    def test_a_fixed_camera_said_to_wan_and_kept_for_seedance(self):
+    def test_a_fixed_camera_said_to_wan_and_seedance_2_and_kept_for_seedance_1(self):
         assert "camera stays fixed" in wan(video(camera_fixed=True))[0].prompt()
         assert wan(video(camera_fixed=False))[0].prompt() == "a dog runs"
+        # camera_fixed is a Seedance 1.0 parameter: Seedance 2.x is told in words
         request = video(model="doubao-seedance-2-0-260128", camera_fixed=True)
+        said, adjustments = adapt_request(request, "volcengine", "video", limits_for(request.model, "video"))
+        assert said.camera_fixed is None and "camera stays fixed" in said.prompt()
+        assert actions(adjustments) == {"camera_fixed": "merged"}
+        request = video(model="doubao-seedance-1-0-pro-250528", camera_fixed=True)
         kept, _ = adapt_request(request, "volcengine", "video", limits_for(request.model, "video"))
         assert kept.camera_fixed is True and kept.prompt() == "a dog runs"
 
@@ -133,6 +138,22 @@ class TestDropped:
     def test_one_output_asks_for_nothing_more_than_a_backend_gives(self):
         assert seedream(image(n=1))[1] == []
 
+    def test_a_seed_where_the_model_has_none_is_reported(self):
+        # Seedream 3.0 and Seedance 1.0 took a seed; Seedream 4.0-5.5 and Seedance 2.x do not
+        assert actions(seedream(image(seed=7, guidance_scale=2.5))[1]) == {
+            "seed": "dropped", "guidance_scale": "dropped"}
+        request = video(model="doubao-seedance-2-5-flash-261115", seed=7)
+        _, adjustments = adapt_request(request, "volcengine", "video", limits_for(request.model, "video"))
+        assert actions(adjustments) == {"seed": "dropped"}
+        request = video(model="doubao-seedance-1-0-pro-250528", seed=7)
+        assert adapt_request(request, "volcengine", "video", limits_for(request.model, "video"))[1] == []
+
+    def test_seedance_2_frames_become_seconds(self):
+        request = video(model="doubao-seedance-2-0-260128", frame_count=121)
+        adapted, adjustments = adapt_request(request, "volcengine", "video", limits_for(request.model, "video"))
+        assert adapted.frame_count is None and adapted.duration == round(121 / 24, 2)
+        assert actions(adjustments) == {"frame_count": "translated"}
+
     def test_input_images_on_a_text_only_surface_are_reported(self):
         request = image(model="grok-2-image", parts=[image_part("https://x.test/a.png")])
         _, adjustments = adapt_request(request, "xai", "image", limits_for(request.model, "image"))
@@ -179,7 +200,8 @@ class TestAttempts:
             ("vertex", "gemini-2.5-flash-image", "image"), ("vertex", "veo-3.1", "video"),
             ("xai", "grok-2-image", "image"), ("flux", "flux-2-pro", "image"), ("stability", "sd3.5", "image"),
             ("openrouter", "any", "image"),
-            ("volcengine", "doubao-seedance-2-0-260128", "video"), ("dashscope", "wan3.0-video", "video"),
+            ("volcengine", "doubao-seedance-2-0-260128", "video"),
+            ("volcengine", "doubao-seedance-1-0-pro-250528", "video"), ("dashscope", "wan3.0-video", "video"),
             ("dashscope", "happyhorse-1.1-t2v", "video"), ("dashscope", "wan2.7-i2v", "video"),
             ("dashscope", "wan2.6-t2v", "video"), ("openai", "sora-2", "video"), ("google", "veo-3.1", "video"),
             ("vertex", "gemini-omni-1.1-flash", "video"), ("xai", "grok-imagine-video", "video"),

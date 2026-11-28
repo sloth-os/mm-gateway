@@ -177,21 +177,30 @@ differs.
 ## volcengine-ark — `volcenginesdkarkruntime` (env `ARK_API_KEY`)
 
 - **Client**: `from volcenginesdkarkruntime import AsyncArk; AsyncArk(api_key=, base_url=)`; base default `https://ark.cn-beijing.volces.com/api/v3`.
-- **Image** (Seedream, OpenAI-compat): `client.images.generate(model, prompt, size, response_format, seed, guidance_scale, watermark, image=[...], ...)`; `image` takes URLs and `data:` URIs, and inline parts go as `data:` URIs. Models: `doubao-seedream-5-0-pro-260628`, `doubao-seedream-5-0-flash-260915` (up to 10 references, one image, 1K/1.5K/2K), `doubao-seedream-4-0-250828` (offline 2026-11-24), `doubao-seedream-3-0-t2i-250415` (offline since 2026-05-11). Response `data[].url|b64_json`. Lifecycle: the [model deprecation notice](https://docs.volcengine.com/docs/82379/1350667).
-- **Video (Seedance 1.0 & 2.0)** — the typed `content_generation.tasks` resource (a wrapper around the same REST API used to require raw httpx):
-  - **Create**: `await client.content_generation.tasks.create(*, model, content, safety_identifier=, callback_url=, return_last_frame=, service_tier=, execution_expires_after=, priority=, generate_audio=, draft=, camera_fixed=, watermark=, seed=, resolution=, ratio=, duration=, frames=, tools=)` → `ContentGenerationTaskID{id, safety_identifier}`. POSTs `/contents/generations/tasks`.
+- **Image** (Seedream, OpenAI-compat): `client.images.generate(model, prompt, image=, size=, response_format=, seed=, guidance_scale=, watermark=, optimize_prompt_options=, sequential_image_generation=, sequential_image_generation_options=, output_format=, layer_decomposition=, stream=, extra_body=, ...)`; `image` takes URLs and `data:` URIs, and inline parts go as `data:` URIs. The adapter sends `size`, `response_format`, `watermark`, `output_format` and the input images, plus `extra` as keyword arguments. It sends no `seed` or `guidance_scale`: only Seedream 3.0 (offline) took them. `background` and `layer_decomposition_options` are not SDK arguments, so they go in `extra.extra_body`. Models ([model list](https://docs.volcengine.com/docs/82379/1330310), [image API](https://docs.volcengine.com/docs/82379/1541523)):
+  - `doubao-seedream-5-5-261028`: multi-turn editing; up to 10 references; one image; 1K/1.5K/2K or WxH up to 8,294,400 px (3840x2160 at 16:9); native RGBA from text or references; layers: 1 base image + up to 99, with rich-text OCR.
+  - `doubao-seedream-5-0-pro-260628`, `doubao-seedream-5-0-flash-260915`: up to 10 references; one image; 1K/1.5K/2K or WxH up to 4,624,220 px; layers: 1 base image + up to 16.
+  - `doubao-seedream-4-0-260415` (also served as `doubao-seedream-4-0-20260415`): up to 14 references; group output (references + images ≤ 15); 1K/2K/4K; JPEG only.
+  - Offline: `doubao-seedream-4-0-250828` (since 2026-11-24) and `doubao-seedream-3-0-t2i-250415` (since 2026-05-11).
+
+  Response `data[].url|b64_json`. Lifecycle: the [model deprecation notice](https://docs.volcengine.com/docs/82379/1350667).
+- **Video (Seedance 2.x; 1.0 is offline)** — the typed `content_generation.tasks` resource (a wrapper around the same REST API used to require raw httpx):
+  - **Create**: `await client.content_generation.tasks.create(*, model, content, safety_identifier=, callback_url=, return_last_frame=, service_tier=, execution_expires_after=, priority=, generate_audio=, draft=, camera_fixed=, watermark=, seed=, resolution=, ratio=, duration=, frames=, tools=, output_format=, omni_reference_task_type=)` → `ContentGenerationTaskID{id, safety_identifier}`. POSTs `/contents/generations/tasks`.
     - `content` is a list of typed parts (the parts — not the model id — choose t2v / i2v / r2v):
       - `{type:"text", text}` — the prompt (required for t2v).
       - `{type:"image_url", image_url:{url}, role}` — `role` ∈ `first_frame` | `last_frame` | `reference_image`.
-      - `{type:"video_url", video_url:{url}, role}` — Seedance 2.0 reference video (`role:"reference_video"`).
-      - `{type:"audio_url", audio_url:{url}, role}` — Seedance 2.0 reference audio (`role:"reference_audio"`).
-      - `{type:"draft_task", draft_task:{id}}` — resume a draft task.
-    - 2.x models: `doubao-seedance-2-5-260628` (4–30 s; 30 images, 10 videos, 10 audio clips),
-      `doubao-seedance-2-0-260128` (up to 4k), `doubao-seedance-2-0-fast-260128`, `doubao-seedance-2-0-mini-260615`
-      (4–15 s; 9 images, 3 videos, 3 audio clips). First frame, first+last frame and multimodal references are exclusive
-      modes, so a 2.x request with a frame keeps it and drops its references (logged as
-      `volcengine_seedance_references_dropped_for_frames`). Typical 2.0 params: `generate_audio=True, ratio="16:9", duration=11, watermark=True`.
-    - 1.0: `doubao-seedance-1-0-pro-250528` (silent, 2–12 s; offline 2026-11-24), `doubao-seedance-1-0-lite-i2v-250428`
+      - `{type:"video_url", video_url:{url}, role}` — Seedance 2.x reference video (`role:"reference_video"`).
+      - `{type:"audio_url", audio_url:{url}, role}` — Seedance 2.x reference audio (`role:"reference_audio"`).
+      - `{type:"draft_task", draft_task:{id}}` — resume a draft task (Seedance 2.5 only).
+    - 2.x models ([video API](https://docs.volcengine.com/docs/82379/1520757), [Seedance 2.5 guide](https://docs.volcengine.com/docs/82379/2607688)):
+      - `doubao-seedance-2-5-260628`: 4–30 s; 480p–4k; 30 images, 10 videos, 10 audio clips; draft mode.
+      - `doubao-seedance-2-5-flash-261115`: 4–30 s; 480p/720p; 10 images, 5 videos, 5 audio clips; no draft.
+      - `doubao-seedance-2-0-260128`: 4–15 s; up to 4k.
+      - `doubao-seedance-2-0-fast-260128`, `doubao-seedance-2-0-mini-260615`: 4–15 s; 480p/720p.
+      - Every 2.0 tier takes 9 images, 3 videos and 3 audio clips.
+
+      First frame, first+last frame and multimodal references are exclusive modes, so a 2.x request with a frame keeps it and drops its references (logged as `volcengine_seedance_references_dropped_for_frames`). A Seedance 2.5 frame task takes only `ratio="adaptive"`, so the adapter sends no ratio with a frame (logged as `volcengine_seedance_ratio_left_to_first_frame`). Width and height pick the resolution tier nearest their area (`960x960` is 720p, `3840x2160` is `4k`), and a `resolution` of `2160p` is sent as `4k`. `seed`, `camera_fixed` and `frames` are Seedance 1.0 parameters: 2.x requests go without them (best effort puts a fixed camera into the prompt, turns frames into seconds and reports a seed as dropped). Typical 2.0 params: `generate_audio=True, ratio="16:9", duration=11, watermark=True`.
+    - 1.0: `doubao-seedance-1-0-pro-250528` (silent, 2–12 s; offline since 2026-11-24), `doubao-seedance-1-0-lite-i2v-250428`
       (offline since 2026-05-11).
   - **Poll**: `await client.content_generation.tasks.get(*, task_id)` → `ContentGenerationTask`. GETs `/contents/generations/tasks/{task_id}`.
     - Fields: `id, model, safety_identifier, status, error, content, usage, created_at, updated_at, generate_audio, duration, ratio, resolution, seed, revised_prompt, service_tier, draft, draft_task_id, tools, frames, framespersecond, subdivisionlevel, fileformat, priority, execution_expires_after`.

@@ -141,7 +141,21 @@ def test_image_generate_maps_params_and_response(provider: VolcengineProvider) -
     assert kw["model"] == "doubao-seedream-4-0-250828"
     assert kw["prompt"] == "a cat"
     assert kw["size"] == "1024x1024"
-    assert kw["seed"] == 7 and kw["guidance_scale"] == 2.5 and kw["watermark"] is True
+    assert kw["watermark"] is True
+    # Seedream 3.0's seed and guidance_scale: no Seedream on Ark takes them now
+    assert "seed" not in kw and "guidance_scale" not in kw
+
+
+def test_image_extra_reaches_ark_including_extra_body(provider: VolcengineProvider) -> None:
+    # Ark parameters the SDK has no argument for (background, layer_decomposition_options) go in extra_body
+    req = UnifiedImageRequest(
+        model="doubao-seedream-5-5-261028", content=[image_text_part("a sticker of a cat")],
+        extra={"output_format": "png", "extra_body": {"background": "transparent"}},
+    )
+    task = asyncio.run(provider.create_image_task(req))
+    asyncio.run(provider.get_image_task(task.task_id))
+    kw = provider._ark.image_calls[0]
+    assert kw["output_format"] == "png" and kw["extra_body"] == {"background": "transparent"}
 
 
 def test_image_forwards_url_and_inline_references(provider: VolcengineProvider) -> None:
@@ -228,18 +242,60 @@ def test_video_create_reference_images_videos_audios(provider: VolcengineProvide
 
 def test_video_create_passes_seedance_knobs(provider: VolcengineProvider) -> None:
     req = UnifiedVideoRequest(
-        model="doubao-seedance-2-0-260128", content=[text_part("x")], seed=42, camera_fixed=True,
+        model="doubao-seedance-2-0-260128", content=[text_part("x")],
         width=1920, height=1080, callback_url="https://x.test/cb", return_last_frame=True,
-        frame_count=121,
         extra={"service_tier": "default", "priority": 5},
     )
     asyncio.run(provider.create_video_task(req))
     kw = provider._ark.content_generation.tasks.create_calls[0]
-    assert kw["seed"] == 42 and kw["camera_fixed"] is True
     assert kw["resolution"] == "1080p" and kw["ratio"] == "16:9"
     assert kw["callback_url"] == "https://x.test/cb"
     assert kw["return_last_frame"] is True and kw["service_tier"] == "default" and kw["priority"] == 5
-    assert kw["frames"] == 121
+
+
+def test_seed_camera_and_frames_reach_seedance_1_only(provider: VolcengineProvider) -> None:
+    # ModelArk lists only Seedance 1.0 pro (/ pro fast) for seed, camera_fixed and frames
+    calls = provider._ark.content_generation.tasks.create_calls
+    for model in ("doubao-seedance-1-0-pro-250528", "doubao-seedance-2-0-260128", "doubao-seedance-2-5-flash-261115"):
+        asyncio.run(provider.create_video_task(UnifiedVideoRequest(
+            model=model, content=[text_part("x")], seed=42, camera_fixed=True, frame_count=121)))
+    v1, v2, v25 = calls
+    assert v1["seed"] == 42 and v1["camera_fixed"] is True and v1["frames"] == 121
+    for kw in (v2, v25):
+        assert not {"seed", "camera_fixed", "frames"} & set(kw)
+
+
+@pytest.mark.parametrize(("width", "height", "tier"), [
+    (854, 480, "480p"), (640, 640, "480p"), (992, 432, "480p"),
+    (1280, 720, "720p"), (960, 960, "720p"), (1112, 834, "720p"), (1470, 630, "720p"),
+    (1920, 1080, "1080p"), (1440, 1440, "1080p"), (1664, 1248, "1080p"),
+    (3840, 2160, "4k"), (2880, 2880, "4k"), (4398, 1886, "4k"),
+])
+def test_seedance_resolution_follows_the_pixel_tables(provider: VolcengineProvider, width: int, height: int,
+                                                       tier: str) -> None:
+    # Every ratio of a tier has about the same area; the short side alone would say 960x960 is 1080p
+    asyncio.run(provider.create_video_task(UnifiedVideoRequest(
+        model="doubao-seedance-2-0-260128", content=[text_part("x")], width=width, height=height)))
+    assert provider._ark.content_generation.tasks.create_calls[0]["resolution"] == tier
+
+
+def test_seedance_resolution_names_4k_as_ark_does(provider: VolcengineProvider) -> None:
+    calls = provider._ark.content_generation.tasks.create_calls
+    for value in ("4K", "2160p", "720P"):
+        asyncio.run(provider.create_video_task(UnifiedVideoRequest(
+            model="doubao-seedance-2-5-260628", content=[text_part("x")], resolution=value)))
+    assert [c["resolution"] for c in calls] == ["4k", "4k", "720p"]
+
+
+def test_seedance25_frames_keep_the_first_frames_ratio(provider: VolcengineProvider) -> None:
+    # Seedance 2.5 takes only ratio adaptive with a first frame; 2.0 may set one, and 2.5 text-to-video too
+    calls = provider._ark.content_generation.tasks.create_calls
+    frame = image_part("https://x.test/first.png", "first_frame")
+    for model, parts in (("doubao-seedance-2-5-flash-261115", [frame]), ("doubao-seedance-2-5-260628", [frame]),
+                         ("doubao-seedance-2-0-260128", [frame]), ("doubao-seedance-2-5-260628", [])):
+        asyncio.run(provider.create_video_task(UnifiedVideoRequest(
+            model=model, content=[text_part("x"), *parts], ratio="16:9")))
+    assert [c.get("ratio") for c in calls] == [None, None, "16:9", "16:9"]
 
 
 def test_video_create_propagates_sdk_error(provider: VolcengineProvider) -> None:

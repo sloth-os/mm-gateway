@@ -103,7 +103,7 @@ def test_lifecycles_pinned_against_official_deprecation_notices():
         ("grok-imagine-image-pro", "image", None, "2026-05-15", "grok-imagine-image-2.0"),
         ("grok-imagine-image-quality", "image", "2026-09-02", "2026-11-02", "grok-imagine-image-2.0"),
         ("doubao-seedream-3-0-t2i-250415", "image", "2026-04-03", "2026-05-11", "doubao-seedream-5-0-pro-260628"),
-        ("doubao-seedream-4-0-250828", "image", "2026-09-22", "2026-11-24", None),
+        ("doubao-seedream-4-0-250828", "image", "2026-09-22", "2026-11-24", "doubao-seedream-4-0-260415"),
         ("doubao-seedance-1-0-pro-250528", "video", "2026-09-22", "2026-11-24", "doubao-seedance-2-0-mini-260615"),
         ("doubao-seedance-1-0-lite-i2v-250428", "video", "2026-04-03", "2026-05-11",
          "doubao-seedance-2-0-fast-260128"),
@@ -161,6 +161,48 @@ def test_new_models_pinned_against_official_docs():
             limits_for("happyhorse-1.1-t2v", "video").max_duration_seconds) == (3, 15)
     assert limits_for("happyhorse-1.1-i2v", "video").aspect_ratios == ()
     assert limits_for("wan2.7-i2v", "video").supports_reference_audio is True
+
+
+def test_volcengine_models_pinned_against_ark_docs():
+    # Ark's model list, image/video APIs and Seedream / Seedance guides, checked on 2026-11-28.
+    seedream55 = limits_for("doubao-seedream-5-5-261028", "image")
+    assert (seedream55.max_input_images, seedream55.max_output_count) == (10, 1)
+    assert seedream55.max_output_longest_side == 11520 and seedream55.supported_sizes == ("1K", "1.5K", "2K")
+    assert seedream55.lifecycle() == "active"
+    seedream40 = limits_for("doubao-seedream-4-0-260415", "image")
+    assert seedream40.max_input_images == 14 and seedream40.max_output_count is None
+    assert seedream40.max_output_longest_side == 16384 and "4K" in seedream40.supported_sizes
+    assert limits_for("doubao-seedream-4-0-20260415", "image").max_input_images == 14
+    assert limits_for("doubao-seedream-5-0-flash-260915", "image").max_output_longest_side == 8595
+    flash = limits_for("doubao-seedance-2-5-flash-261115", "video")
+    assert (flash.min_duration_seconds, flash.max_duration_seconds) == (4, 30)
+    assert flash.max_input_images == 10 and flash.supported_sizes == ("480p", "720p")
+    assert flash.max_output_longest_side == 1470 and flash.exclusive_frames_and_references is True
+    assert flash.supports_reference_audio is True and flash.supports_audio_output is True
+    seedance25 = limits_for("doubao-seedance-2-5-260628", "video")
+    assert seedance25.supported_sizes == ("480p", "720p", "1080p", "4k")
+    assert seedance25.max_output_longest_side == 4398
+    for model in ("doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615"):
+        assert limits_for(model, "video").max_output_longest_side == 1470
+    # Offline since 2026-11-24
+    for model, modality in (("doubao-seedream-4-0-250828", "image"), ("doubao-seedance-1-0-pro-250528", "video")):
+        assert limits_for(model, modality).lifecycle() == "retired"
+
+
+def test_ark_output_geometry_routes_by_the_documented_tiers():
+    def fits(width, height, model, modality):
+        if modality == "video":
+            request = UnifiedVideoRequest(model="auto", content=[vid_text("x")], width=width, height=height)
+        else:
+            request = UnifiedImageRequest(model="auto", content=[img_text("x")], size=f"{width}x{height}")
+        return score(profile_for(request), limits_for(model, modality), backend_index=0, model_index=0).fits
+
+    # 4K (21:9 is 4398x1886) on Seedance 2.5 and 2.0, not on the 720p tiers
+    assert fits(4398, 1886, "doubao-seedance-2-5-260628", "video")
+    assert not fits(1920, 1080, "doubao-seedance-2-5-flash-261115", "video")
+    assert fits(1470, 630, "doubao-seedance-2-0-mini-260615", "video")
+    # Seedream 4.0's 4K tier is 5504x3040 at 16:9
+    assert fits(5504, 3040, "doubao-seedream-4-0-260415", "image")
 
 
 # --------------------------------------------------------------------------- #
