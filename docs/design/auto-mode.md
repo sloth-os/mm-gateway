@@ -24,7 +24,7 @@ why) or orders them; nothing in a later stage can re-admit a filtered candidate.
 |---|---|---|---|
 | 1 | **Candidates** | the key's usable backends × the models each serves for the modality (auto), or every backend and account serving the pinned model (pinned with fallback) | – |
 | 2 | **Policy** | `routing` directive + the operator's profile → effective policy `{tags, optimize, max_cost_usd, fallback, budget}` | `tag` (backend lacks the policy's tag) |
-| 3 | **Fit** | the limits catalogue's hard constraints against the request profile (modalities, roles, prompt length, counts, duration, size, fps, **native audio**) | `limits` |
+| 3 | **Fit** | the limits catalogue's hard constraints against the request profile (modalities, roles, prompt length, counts, duration, size, fps, **native audio**, an edit or an extension) | `limits` |
 | 4 | **Lifecycle** | drop models whose `retired_on` date has passed; flag deprecated ones | `retired` |
 | 5 | **Price** | estimate each remaining candidate's cost from the price catalogue | `max_cost` (estimate above `max_cost_usd`), `unpriced` (a cap or budget applies but the model has no price) |
 | 6 | **Budget** | check the key budget and the scope budget can absorb the estimate | `budget` |
@@ -140,6 +140,24 @@ catalog:
   models:
     my-performance-model:
       {modality: video, supports_first_frame: true, supports_reference_video: true, supports_performance: true}
+```
+
+## Capabilities: video edit and extension
+
+All-in-one models change or continue a video as well as make one. A request says which with
+`parameters.operation`: `edit` changes the first video input as the prompt says (a new style, an object replaced,
+the light), keeping its length; `extend` continues it before or after it, the prompt saying which ("Extend Video 1
+after its end: …"), and for one direction the output is the new footage alone. The catalogue lists them with
+`supports_video_edit` and `supports_video_extension`; the Fit stage passes an edit or an extension only to a model
+documented to do it, never to one that would make a new video. HappyWan does both (its `reference_task_type`).
+Such models may bill the input's seconds as well as the output's: a task reports them as
+`usage.input_duration_seconds` and `usage.duration_seconds`, while an estimate counts the output's alone, since the
+input's length is not known before the task. Operators declare their own models in `catalog.models`:
+
+```yaml
+catalog:
+  models:
+    my-video-editor: {modality: video, supports_reference_video: true, supports_video_edit: true}
 ```
 
 ## Model lifecycle

@@ -550,7 +550,10 @@ def happywan_body(request: UnifiedVideoRequest) -> dict[str, Any]:
     if request.watermark is not None:
         parameters["watermark"] = request.watermark
     parameters.update(request.extra)
-    # An edit or an extension (asked for through ``extra``) keeps the input's ratio; an edit also keeps its length.
+    # The neutral ``operation`` picks HappyWan's task (``extra`` may still name one); ``generate`` stays ``auto``.
+    if request.operation in ("edit", "extend"):
+        parameters.setdefault("reference_task_type", request.operation)
+    # An edit or an extension keeps the input's ratio; an edit also keeps its length.
     task_type = parameters.get("reference_task_type")
     if task_type in ("edit", "extend"):
         parameters["ratio"] = "adaptive"
@@ -1387,9 +1390,15 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
                 task.cover_url = last_frame
             usage = data.get("usage") if isinstance(data.get("usage"), dict) else None
             if usage:
+                # Wan 2.x reports ``video_duration``; Wan 3.x and HappyWan ``output_video_duration`` and
+                # ``input_video_duration`` (their ``duration`` is the two together, both billed).
+                made = usage.get("output_video_duration")
+                if made is None:
+                    made = usage.get("video_duration")
                 task.usage = VideoUsage(
                     video_count=usage.get("video_count"),
-                    video_duration=usage.get("video_duration"),
+                    video_duration=made,
+                    input_video_duration=usage.get("input_video_duration") or None,
                     extra={
                         k: v
                         for k, v in usage.items()

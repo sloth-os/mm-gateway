@@ -156,6 +156,8 @@ class Usage(BaseModel):
     total_tokens: int | None = None
     output_count: int | None = None
     duration_seconds: float | None = None
+    # Seconds of input video the task read (an edit's or an extension's source), billed by some models too.
+    input_duration_seconds: float | None = None
 
 
 class BudgetState(BaseModel):
@@ -402,6 +404,10 @@ class VideoParameters(BaseModel):
     motion_intensity: int | None = Field(None, ge=0, le=255)
     frame_count: int | None = Field(None, ge=1)
     file_format: str | None = None
+    # What to do with the request's first video: ``generate`` (the default) makes a new video, ``edit`` changes
+    # it as the prompt says, ``extend`` continues it before or after it (the prompt says which). Only models
+    # documented to edit or extend are candidates (docs/design/auto-mode.md#capabilities-video-edit-and-extension).
+    operation: Literal["generate", "edit", "extend"] | None = None
 
 class VideoRequest(_RequestBase):
     model_config = ConfigDict(
@@ -425,6 +431,14 @@ class VideoRequest(_RequestBase):
 
     input: VideoInputList
     parameters: VideoParameters = Field(default_factory=VideoParameters)
+
+    @model_validator(mode="after")
+    def _edits_need_their_video(self):
+        operation = self.parameters.operation
+        if operation in ("edit", "extend") and not any(isinstance(part, VideoInput) for part in self.input):
+            raise ValueError(f"parameters.operation '{operation}' needs the video to {operation}: add it as a "
+                             "video input (Video 1 in the prompt).")
+        return self
 
 
 class VideoOutput(BaseModel):

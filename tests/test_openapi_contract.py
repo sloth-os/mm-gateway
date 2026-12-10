@@ -383,3 +383,11 @@ def test_duration_units_are_explicit_in_public_parameters():
         properties = schemas[name]["properties"]
         assert "duration_seconds" in properties
         assert "duration" not in properties
+
+
+def test_video_operation_is_one_neutral_enum_and_input_seconds_are_reported():
+    schemas = _spec()["components"]["schemas"]
+    operation = schemas["VideoParameters"]["properties"]["operation"]
+    values = [v for alt in operation.get("anyOf", [operation]) for v in alt.get("enum", [])]
+    assert values == ["generate", "edit", "extend"]
+    assert "input_duration_seconds" in schemas["Usage"]["properties"]

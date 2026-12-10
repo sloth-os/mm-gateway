@@ -2149,6 +2149,8 @@ export interface components {
             duration_seconds?: number | null;
             /** Input Characters */
             input_characters?: number | null;
+            /** Input Duration Seconds */
+            input_duration_seconds?: number | null;
             /** Input Tokens */
             input_tokens?: number | null;
             /** Output Count */
@@ -2300,6 +2302,8 @@ export interface components {
             motion_intensity?: number | null;
             /** Negative Prompt */
             negative_prompt?: string | null;
+            /** Operation */
+            operation?: ("generate" | "edit" | "extend") | null;
             /** Seed */
             seed?: number | null;
             /** Watermark */

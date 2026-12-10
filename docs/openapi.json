@@ -3771,6 +3771,17 @@
             ],
             "title": "Input Characters"
           },
+          "input_duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Duration Seconds"
+          },
           "input_tokens": {
             "anyOf": [
               {
@@ -4183,6 +4194,22 @@
               }
             ],
             "title": "Negative Prompt"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "generate",
+                  "edit",
+                  "extend"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
           },
           "seed": {
             "anyOf": [

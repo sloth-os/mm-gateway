@@ -53,6 +53,8 @@ class RequestProfile:
     wants_lyrics: bool = False
     # Video: ``include_audio: true`` (native sound: dialogue, effects, music).
     wants_audio_output: bool = False
+    # Video: ``edit`` or ``extend`` the first reference video (``None`` or ``generate``: a new video).
+    operation: str | None = None
     # Numeric controls the router checks against documented ceilings.
     input_image_count: int = 0
     output_count: int | None = None
@@ -130,6 +132,7 @@ def _video_profile(request: UnifiedVideoRequest) -> RequestProfile:
         wants_reference_audio=bool(ref_audios),
         wants_reference_image=bool(ref_images),
         wants_audio_output=bool(request.generate_audio),
+        operation=request.operation,
         input_image_count=len([p for p in request.content
                                if getattr(p.root, "type", None) == "image_url"]),
         output_count=None,
@@ -295,6 +298,12 @@ def _fits(profile: RequestProfile, limits: ModelLimits) -> tuple[bool, int]:
             optional_hits += 1
         else:
             return False, 0
+
+    # Editing or extending a video: only a model documented to do it, since any other would make a new video.
+    if profile.operation == "edit" and limits.supports_video_edit is not True:
+        return False, 0
+    if profile.operation == "extend" and limits.supports_video_extension is not True:
+        return False, 0
 
     # Video role flags.
     if profile.wants_first_frame and limits.supports_first_frame is False:

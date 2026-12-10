@@ -178,6 +178,14 @@ strength, watermarking, and background retain their semantic names.
 | `frame_count` | `frame_count` | native frame count |
 | `file_format` | `output_format` | video output format |
 | `guidance_scale` | `guidance_scale` | Stability CFG scale |
+| `operation` | `operation` | HappyWan's `reference_task_type` (`edit`, `extend`); no other backend |
+
+`operation` says what to do with the request's first video: `generate` (the default) makes a new video, `edit`
+changes it as the prompt says, `extend` continues it before or after it (the prompt says which). An edit or an
+extension without a video input is refused (422), and only models whose limits say `supports_video_edit` or
+`supports_video_extension` are candidates for one, since any other model would make a new video
+([auto mode](auto-mode.md#capabilities-video-edit-and-extension)). A task's `usage.input_duration_seconds` is the
+input video it read, which models such as HappyWan bill with the `duration_seconds` they made.
 
 Duration is exposed as `duration_seconds`. Adapters convert it to integer seconds,
 string enum values, or other native units. Image roles are translated to a

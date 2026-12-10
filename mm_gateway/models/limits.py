@@ -110,6 +110,11 @@ class ModelLimits:
     # motion, timing) and a ``first_frame`` with the character, and return the character performing it
     # (docs/design/auto-mode.md#capabilities-performance).
     supports_performance: bool | None = None
+    # All-in-one models that change (``supports_video_edit``) or continue (``supports_video_extension``) a
+    # ``reference_video`` when ``parameters.operation`` asks; the router never sends an edit or an extension to a
+    # model not documented to do it (docs/design/auto-mode.md#capabilities-video-edit-and-extension).
+    supports_video_edit: bool | None = None
+    supports_video_extension: bool | None = None
     # ``True``: a ``first_frame``/``last_frame`` cannot be combined with reference images, videos or audio in one
     # request (Wan 3.0); the adapter keeps the frames and drops the references.
     exclusive_frames_and_references: bool | None = None
@@ -171,7 +176,8 @@ class ModelLimits:
             "supports_reference_video", "supports_reference_audio",
             "supports_continuation_audio", "supports_lyrics", "supports_reference_image",
             "supports_audio_output", "supports_upscale", "supports_frame_interpolation",
-            "supports_segmentation", "supports_performance", "deprecated_on", "retired_on", "replacement",
+            "supports_segmentation", "supports_performance", "supports_video_edit", "supports_video_extension",
+            "deprecated_on", "retired_on", "replacement",
             "supports_voice_cloning", "supports_instructions", "exclusive_frames_and_references",
             "supports_negative_prompt",
         ):
@@ -940,6 +946,7 @@ _happywan = ModelLimits(
     modality="video", input_modalities=(_TEXT, _IMAGE, _VIDEO, _AUDIO),
     max_prompt_chars=25000, max_input_images=50,
     min_duration_seconds=2, max_duration_seconds=45, max_fps=24,
+    supports_video_edit=True, supports_video_extension=True,
     supported_sizes=("480P", "720P", "1080P"), max_output_longest_side=2206,
     aspect_ratios=("adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"),
     supports_first_frame=True, supports_last_frame=True, supports_reference_image=True,

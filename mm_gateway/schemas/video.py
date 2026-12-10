@@ -125,6 +125,8 @@ class UnifiedVideoRequest(BaseModel):
     motion_intensity: int | None = None
     frame_count: int | None = None
     output_format: str | None = None
+    # ``generate`` (or ``None``), ``edit`` or ``extend``: what to do with the first reference video.
+    operation: str | None = None
     provider: str | None = None
     extra: dict[str, Any] = Field(default_factory=dict)
 
@@ -182,7 +184,10 @@ TaskStatus = Literal["pending", "running", "succeeded", "failed", "cancelled", "
 class VideoUsage(BaseModel):
     cost: float | None = None
     video_count: int | None = None
-    video_duration: int | None = None
+    # Seconds of video made (HappyWan and Wan 3.x report fractions), and of input video read (an edit's or an
+    # extension's source), which some models bill too.
+    video_duration: float | None = None
+    input_video_duration: float | None = None
     extra: dict[str, Any] = Field(default_factory=dict)
 
 

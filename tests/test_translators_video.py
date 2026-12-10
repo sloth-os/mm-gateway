@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
+from pydantic import ValidationError
+
+from mm_gateway.schemas.api import VideoRequest
+from mm_gateway.translators.rest import from_video_request
 from mm_gateway.schemas.video import UnifiedVideoTask, VideoUsage
 from mm_gateway.translators.video import seedance_compat
 
@@ -62,3 +67,26 @@ def test_seedance_task_response_has_content():
     assert out["id"] == "t-1"
     assert out["status"] == "succeeded"
     assert out["content"]["video_url"] == "https://x.test/v.mp4"
+
+
+# -- the REST operation ----------------------------------------------------- #
+
+
+def test_rest_operation_reaches_the_canonical_request():
+    body = VideoRequest.model_validate({"model": "happywan", "input": [
+        {"type": "text", "text": "Extend Video 1 after its end."}, {"type": "video", "uri": "https://x.test/v.mp4"}],
+        "parameters": {"operation": "extend", "duration_seconds": 8}})
+    unified = from_video_request(body)
+    assert unified.operation == "extend" and unified.duration == 8
+
+
+def test_rest_edit_or_extension_without_its_video_is_refused():
+    for operation in ("edit", "extend"):
+        with pytest.raises(ValidationError, match=f"needs the video to {operation}"):
+            VideoRequest.model_validate({"input": [{"type": "text", "text": "Make it clay."}],
+                                         "parameters": {"operation": operation}})
+    with pytest.raises(ValidationError):
+        VideoRequest.model_validate({"input": [{"type": "text", "text": "x"}], "parameters": {"operation": "remix"}})
+    # A new video needs no video input
+    assert VideoRequest.model_validate({"input": [{"type": "text", "text": "x"}],
+                                        "parameters": {"operation": "generate"}}).parameters.operation == "generate"

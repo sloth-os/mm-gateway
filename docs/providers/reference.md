@@ -303,14 +303,19 @@ differs.
     `last_frame_url` becomes the output's `cover_uri`), `output_format` from `file_format` (`mp4` or `mov`; another
     format is not sent), `watermark` (off by default). There is **no seed or `prompt_extend`** (best effort drops and
     logs them) and no negative prompt (merged into the prompt).
-  - `reference_task_type` stays `auto`: the model infers text-, image- or reference-to-video, an edit or an extension
-    from the media. `reference`, `edit` or `extend` can be sent in `extra`; an edit or extension then gets
-    `ratio: adaptive`, and an edit `duration: -1`, as the API requires.
+  - `reference_task_type` follows `parameters.operation`: `edit` or `extend` sends that task (with `ratio:
+    adaptive`, and an edit `duration: -1`, as the API requires); `generate` or no operation leaves it `auto`, where
+    the model infers text-, image- or reference-to-video from the media. `extra` can still name a task.
+  - Usage: a poll's `output_video_duration` is the task's `duration_seconds` and its `input_video_duration` (the
+    edited or extended video) its `input_duration_seconds`, fractions kept; Wan 2.x's `video_duration` still maps.
   - Models: `happywan`, `happywan-prime` (the faster one); `happywan-prime-us` (the US deployment scope, US (Virginia)
     only) is in the catalogue for an operator to pin. 24 fps, sound by default, prompts up to 25,000 characters,
     multi-shot by shot number or timestamp
     ([prompt guide](https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-prompt-guide)).
-    Input and output video seconds are both billed (CNY, by output resolution), so no USD price is built in.
+    Input and output video seconds are both billed (CNY, by output resolution), so no USD price is built in: an
+    operator who knows its own rate (a reseller's, say) sets it in `catalog.models`, e.g.
+    `happywan: {price: {per_second_tiers: [{max_longest_side: 1280, per_second: …}, {max_longest_side: 2206,
+    per_second: …}]}}`, and tasks then report a cost.
 - **Sync vs async URL**: image calls carry `base_address=backend.base_url`
   (the `*_IMAGE_BASE_URL` sync endpoint); video calls carry
   `base_address=backend.extra["video_base_url"]` (the `*_VIDEO_BASE_URL` async

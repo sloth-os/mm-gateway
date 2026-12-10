@@ -271,6 +271,7 @@ def to_video_response(task: UnifiedVideoTask, record: TaskRecord, *, self_url: s
             cost=task.usage.cost,
             output_count=task.usage.video_count or len(outputs) or None,
             duration_seconds=task.usage.video_duration,
+            input_duration_seconds=task.usage.input_video_duration,
         )
     return VideoTaskResponse(
         id=record.task_id,

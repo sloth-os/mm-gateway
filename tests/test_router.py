@@ -510,3 +510,23 @@ def test_resolve_auto_without_request_raises_validation_error():
     key = KeyConfig(id="t", key="")
     with pytest.raises(Exception):  # ValidationError
         reg.resolve(None, key, modality="image")
+
+
+def test_only_models_that_edit_or_extend_get_an_edit_or_an_extension():
+    from mm_gateway.schemas.video import video_part
+    for operation in ("edit", "extend"):
+        asked = profile_for(UnifiedVideoRequest(
+            model="auto", content=[vid_text("Make Video 1 clay."), video_part("https://x/v.mp4")], operation=operation,
+        ))
+        assert score(asked, limits_for("happywan", "video"), backend_index=0, model_index=0).fits is True
+        # Any other model would make a new video instead
+        for other in ("wan3.0-video", "happyhorse-1.1-r2v"):
+            assert score(asked, limits_for(other, "video"), backend_index=0, model_index=0).fits is False
+    for model in ("happywan", "happywan-prime", "happywan-prime-us"):
+        limits = limits_for(model, "video")
+        assert limits.supports_video_edit is True and limits.supports_video_extension is True
+        assert limits.to_public_dict()["supports_video_edit"] is True
+    new = profile_for(UnifiedVideoRequest(
+        model="auto", content=[vid_text("Video 1 walks on."), video_part("https://x/v.mp4")], operation="generate",
+    ))
+    assert score(new, limits_for("happywan", "video"), backend_index=0, model_index=0).fits is True

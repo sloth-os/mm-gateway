@@ -1367,6 +1367,8 @@ def test_happywan_poll_returns_the_last_frame_as_the_cover(provider: DashScopePr
     assert task.status == "succeeded"
     assert task.video_urls == ["https://x/v.mp4"] and task.cover_url == "https://x/last.jpg"
     assert task.usage is not None and task.usage.extra["output_video_duration"] == 6.62
+    # The seconds made and the seconds read (an extension's source), both billed
+    assert task.usage.video_duration == 6.62 and task.usage.input_video_duration == 6.62
 
 
 @pytest.mark.parametrize(("video_base", "offered"), [
@@ -1387,3 +1389,29 @@ def test_happywan_is_offered_only_where_it_can_answer(video_base: str | None, of
     assert DashScopeProvider.video_models[:2] == ["happywan", "happywan-prime"]
     assert "happywan-prime-us" not in DashScopeProvider.video_models
     assert all(dashscope_mod.native_media_model(m) for m in ("happywan", "happywan-prime", "happywan-prime-us"))
+
+
+def test_happywan_operation_picks_its_task(provider: DashScopeProvider) -> None:
+    seen = _mount_submit(provider)
+    for operation in ("edit", "extend", "generate"):
+        asyncio.run(provider.create_video_task(UnifiedVideoRequest(
+            model="happywan", content=[text_part("Extend Video 1 after its end."), video_part("https://vid.test/a.mp4")],
+            width=1280, height=720, duration=8, operation=operation,
+        )))
+    edit, extend, generate = (json.loads(r.content)["parameters"] for r in seen)
+    # The neutral operation is HappyWan's task: an edit keeps the input's ratio and length, an extension its ratio
+    assert edit == {"resolution": "720P", "ratio": "adaptive", "duration": -1, "reference_task_type": "edit"}
+    assert extend == {"resolution": "720P", "ratio": "adaptive", "duration": 8, "reference_task_type": "extend"}
+    # A new video leaves the task to the model (auto)
+    assert generate == {"resolution": "720P", "ratio": "16:9", "duration": 8}
+
+
+def test_wan3_poll_reports_the_seconds_made_and_none_read(provider: DashScopeProvider) -> None:
+    _mount_video(provider, lambda req: httpx.Response(200, json={
+        "output": {"task_status": "SUCCEEDED", "video_url": "https://x/v.mp4"},
+        "usage": {"video_count": 1, "duration": 27.04, "input_video_duration": 0.0, "output_video_duration": 27.04,
+                  "fps": 24, "SR": 720, "ratio": "16:9"},
+    }))
+    task = asyncio.run(provider.get_video_task("t-27"))
+    # Fractions survive (the old integer field dropped them, and Wan 3.x's keys were never read)
+    assert task.usage is not None and task.usage.video_duration == 27.04 and task.usage.input_video_duration is None
