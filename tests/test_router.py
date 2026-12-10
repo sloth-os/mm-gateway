@@ -163,6 +163,31 @@ def test_new_models_pinned_against_official_docs():
     assert limits_for("wan2.7-i2v", "video").supports_reference_audio is True
 
 
+def test_happywan_pinned_against_model_studio_docs():
+    # HappyWan's API reference, prompt guide and model pages, checked on 2026-12-10 (released 2026-12-07).
+    for model in ("happywan", "happywan-prime", "happywan-prime-us"):
+        happywan = limits_for(model, "video")
+        assert (happywan.min_duration_seconds, happywan.max_duration_seconds, happywan.max_fps) == (2, 45, 24)
+        assert happywan.max_prompt_chars == 25000 and happywan.max_input_images == 50
+        assert happywan.supports_reference_video and happywan.supports_reference_audio
+        assert happywan.supports_first_frame and happywan.supports_last_frame
+        assert happywan.exclusive_frames_and_references is True and happywan.supports_negative_prompt is False
+        assert happywan.max_output_longest_side == 2206 and happywan.supports_audio_output is True
+        assert happywan.lifecycle() == "active"
+    # A 40-second take from a reference video, with sound: longer than Wan 3.0 or HappyHorse go
+    from mm_gateway.schemas.video import video_part
+    long_take = profile_for(UnifiedVideoRequest(
+        model="auto", content=[vid_text("Video 1 walks on"), video_part("https://x/v.mp4")],
+        duration=40, generate_audio=True,
+    ))
+    assert score(long_take, limits_for("happywan", "video"), backend_index=0, model_index=0).fits is True
+    for shorter in ("wan3.0-video", "happyhorse-1.1-r2v"):
+        assert score(long_take, limits_for(shorter, "video"), backend_index=0, model_index=0).fits is False
+    # 4K is wider than its widest output (1080P 21:9, 2206 px)
+    uhd = profile_for(UnifiedVideoRequest(model="auto", content=[vid_text("x")], width=3840, height=2160))
+    assert score(uhd, limits_for("happywan", "video"), backend_index=0, model_index=0).fits is False
+
+
 def test_volcengine_models_pinned_against_ark_docs():
     # Ark's model list, image/video APIs and Seedream / Seedance guides, checked on 2026-11-28.
     seedream55 = limits_for("doubao-seedream-5-5-261028", "image")

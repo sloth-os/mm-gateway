@@ -933,6 +933,46 @@ _LIMITS["happyhorse-1.1-r2v"] = replace(_happyhorse,
           "480P/720P/1080P; 3-15 s; watermark on by default.",
     source_urls=("https://www.alibabacloud.com/help/en/model-studio/happyhorse-reference-to-video-api-reference",
                  _HAPPYHORSE))
+# HappyWan (released 2026-12-07 in every region): the all-in-one model after Wan 3.0 and HappyHorse, on the Wan 3.x
+# native body with more room. 1080P 21:9 (2206x946) is its widest output.
+_HAPPYWAN = "https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-api-reference"
+_happywan = ModelLimits(
+    modality="video", input_modalities=(_TEXT, _IMAGE, _VIDEO, _AUDIO),
+    max_prompt_chars=25000, max_input_images=50,
+    min_duration_seconds=2, max_duration_seconds=45, max_fps=24,
+    supported_sizes=("480P", "720P", "1080P"), max_output_longest_side=2206,
+    aspect_ratios=("adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"),
+    supports_first_frame=True, supports_last_frame=True, supports_reference_image=True,
+    supports_reference_video=True, supports_reference_audio=True, supports_audio_output=True,
+    exclusive_frames_and_references=True, supports_negative_prompt=False,
+    # The prompt sets the shots, by shot number or timestamp (to 0.1 s); the prompt guide's examples run up to 59
+    # shots in one generation (its 45-second commercial runs 32).
+    max_shots=59,
+    notes=(
+        "Native media body (input.media: first_frame | last_frame | up to 50 reference_image, 10 reference_video "
+        "(45 s at most in total) and 10 reference_audio (45 s at most in total)). Text-, image- and "
+        "reference-to-video, video editing and extension: reference_task_type auto (the default: the model infers "
+        "the task from the media), reference, edit or extend. A first or last frame cannot be combined with "
+        "references. Duration 2-45 s (-1: the model chooses); 24 fps, mp4 or mov, with sound unless audio=false; "
+        "the last frame on request. No seed, prompt rewriting or negative prompt: write exclusions in the prompt. "
+        "Served only on the workspace domain ({WorkspaceId}.{region}.maas.aliyuncs.com), not dashscope.aliyuncs.com."
+    ),
+    source_urls=(
+        _HAPPYWAN,
+        "https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-prompt-guide",
+        "https://www.alibabacloud.com/help/en/model-studio/happywan",
+    ),
+)
+_LIMITS["happywan"] = _happywan
+_LIMITS["happywan-prime"] = replace(
+    _happywan, notes="Faster HappyWan with the standard model's capabilities. " + _happywan.notes,
+)
+# Not served by default: a US (Virginia) operator pins it (DASHSCOPE_VIDEO_MODEL or the backend's models).
+_LIMITS["happywan-prime-us"] = replace(
+    _happywan,
+    notes="happywan-prime in the US deployment scope (US (Virginia) only). " + _happywan.notes,
+    source_urls=(_HAPPYWAN, "https://www.alibabacloud.com/help/en/model-studio/happywan-prime-us"),
+)
 
 # --------------------------------------------------------------------------- #
 # MiniMax (music + H3 video)

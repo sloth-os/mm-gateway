@@ -78,6 +78,7 @@ import collections.abc
 import json
 import time
 from typing import Any, ClassVar
+from urllib.parse import urlsplit
 
 import dashscope
 import httpx
@@ -380,11 +381,24 @@ class _AsyncNotSupported(Exception):
 # HappyHorse 1.1 and wan2.7-i2v take the same native body with their own media types and parameters
 # (https://www.alibabacloud.com/help/en/model-studio/happyhorse-api-reference/,
 # https://www.alibabacloud.com/help/en/model-studio/image-to-video-general-api-reference).
-_NATIVE_MEDIA_PREFIXES = ("wan3", "happyhorse", "wan2.7-i2v")
+_NATIVE_MEDIA_PREFIXES = ("wan3", "happyhorse", "happywan", "wan2.7-i2v")
 _WAN3_RESOLUTIONS = (("480P", 480), ("720P", 720), ("1080P", 1080))
 _WAN3_RATIOS = frozenset({"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"})
 _WAN3_MAX = {"reference_image": 10, "reference_video": 5, "reference_audio": 5}
 WAN3_MIN_DURATION, WAN3_MAX_DURATION = 2, 30
+# HappyWan (happywan, happywan-prime; happywan-prime-us in the US deployment scope) takes the Wan 3.x media with more
+# room: up to 50 reference images, 10 reference videos and 10 reference audio clips, and 2-45 s. reference_task_type
+# (auto, reference, edit or extend) is left at auto, where the model infers the task from the media; an edit or an
+# extension asked for through ``extra`` needs ratio adaptive, and an edit duration -1. There is no seed or
+# prompt_extend; the last frame comes back on request, as mp4 or mov. HappyWan answers only on the workspace domain
+# ({WorkspaceId}.{region}.maas.aliyuncs.com), not on dashscope.aliyuncs.com
+# (https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-api-reference).
+_HAPPYWAN_MAX = {"reference_image": 50, "reference_video": 10, "reference_audio": 10}
+HAPPYWAN_MIN_DURATION, HAPPYWAN_MAX_DURATION = 2, 45
+_HAPPYWAN_FORMATS = frozenset({"mp4", "mov"})
+_WORKSPACE_ONLY_PREFIXES = ("happywan",)
+# The DashScope API root a backend without a video base URL calls
+_DASHSCOPE_API = "https://dashscope.aliyuncs.com/api/v1"
 _SEED_MAX = 2147483647
 # The new T2I protocol (wan2.6-t2i) is served on the messages-shaped generation surface
 # (https://help.aliyun.com/en/model-studio/text-to-image-v2-api-reference).
@@ -440,8 +454,12 @@ def _native_parameters(request: UnifiedVideoRequest, low: int, high: int, *,
     return parameters
 
 
-def wan3_body(request: UnifiedVideoRequest) -> dict[str, Any]:
-    """The native Wan 3.x request body of ``request``."""
+def _frames_or_references(request: UnifiedVideoRequest, caps: dict[str, int]) -> list[dict[str, str]]:
+    """The ``input.media`` items of an all-in-one model (Wan 3.x, HappyWan): its frames, or its references.
+
+    A first or last frame cannot be combined with references, so a request carrying both keeps its frames; in
+    reference mode each kind keeps at most ``caps[kind]`` items.
+    """
     frames: list[dict[str, str]] = []
     references: list[dict[str, str]] = []
     for part in request.content:
@@ -464,16 +482,21 @@ def wan3_body(request: UnifiedVideoRequest) -> dict[str, Any]:
                 model=request.model,
                 dropped=len(references),
             )
-        media = frames
-    else:
-        counts: dict[str, int] = {}
-        media = []
-        for ref in references:
-            counts[ref["type"]] = counts.get(ref["type"], 0) + 1
-            if counts[ref["type"]] <= _WAN3_MAX[ref["type"]]:
-                media.append(ref)
-        if len(media) < len(references):
-            log.info("dashscope_wan3_references_capped", asked=len(references), kept=len(media), model=request.model)
+        return frames
+    counts: dict[str, int] = {}
+    media: list[dict[str, str]] = []
+    for ref in references:
+        counts[ref["type"]] = counts.get(ref["type"], 0) + 1
+        if counts[ref["type"]] <= caps[ref["type"]]:
+            media.append(ref)
+    if len(media) < len(references):
+        log.info("dashscope_wan3_references_capped", asked=len(references), kept=len(media), model=request.model)
+    return media
+
+
+def wan3_body(request: UnifiedVideoRequest) -> dict[str, Any]:
+    """The native Wan 3.x request body of ``request``."""
+    media = _frames_or_references(request, _WAN3_MAX)
     parameters: dict[str, Any] = {}
     if resolution := _wan3_resolution(request):
         parameters["resolution"] = resolution
@@ -495,6 +518,44 @@ def wan3_body(request: UnifiedVideoRequest) -> dict[str, Any]:
     if request.watermark is not None:
         parameters["watermark"] = request.watermark
     parameters.update(request.extra)
+    payload: dict[str, Any] = {"prompt": request.prompt() or ""}
+    if media:
+        payload["media"] = media
+    return {"model": request.model, "input": payload, "parameters": parameters}
+
+
+def happywan_body(request: UnifiedVideoRequest) -> dict[str, Any]:
+    """The native HappyWan request body: Wan 3.x media with HappyWan's room, and no seed or prompt rewriting."""
+    media = _frames_or_references(request, _HAPPYWAN_MAX)
+    parameters: dict[str, Any] = {}
+    if resolution := _wan3_resolution(request):
+        parameters["resolution"] = resolution
+    if (ratio := aspect_ratio(request)) in _WAN3_RATIOS:
+        parameters["ratio"] = ratio
+    if request.duration is not None:
+        parameters["duration"] = (
+            -1
+            if request.duration < 0
+            else max(HAPPYWAN_MIN_DURATION, min(HAPPYWAN_MAX_DURATION, int(round(request.duration))))
+        )
+    if request.generate_audio is not None:
+        parameters["audio"] = bool(request.generate_audio)
+    if request.return_last_frame is not None:
+        parameters["return_last_frame"] = request.return_last_frame
+    if request.output_format:
+        if (fmt := request.output_format.lower()) in _HAPPYWAN_FORMATS:
+            parameters["output_format"] = fmt
+        else:
+            log.info("dashscope_happywan_output_format_dropped", asked=request.output_format, model=request.model)
+    if request.watermark is not None:
+        parameters["watermark"] = request.watermark
+    parameters.update(request.extra)
+    # An edit or an extension (asked for through ``extra``) keeps the input's ratio; an edit also keeps its length.
+    task_type = parameters.get("reference_task_type")
+    if task_type in ("edit", "extend"):
+        parameters["ratio"] = "adaptive"
+    if task_type == "edit":
+        parameters["duration"] = -1
     payload: dict[str, Any] = {"prompt": request.prompt() or ""}
     if media:
         payload["media"] = media
@@ -552,9 +613,28 @@ def wan27_i2v_body(request: UnifiedVideoRequest) -> dict[str, Any]:
     return {"model": request.model, "input": payload, "parameters": parameters}
 
 
+def _dashscope_domain(url: str) -> str | None:
+    """The host of ``url`` when it is a DashScope domain (dashscope.aliyuncs.com or a regional twin), else None."""
+    host = (urlsplit(url).hostname or "").lower()
+    return host if "dashscope" in host and host.endswith(".aliyuncs.com") else None
+
+
+def _workspace_hint(model: str, url: str) -> str:
+    """Why a HappyWan submit to a DashScope domain failed: the model answers only on the workspace domain."""
+    host = _dashscope_domain(url)
+    if not host or not model.lower().startswith(_WORKSPACE_ONLY_PREFIXES):
+        return ""
+    return (
+        f" ({model} is served only on the workspace domain, not on {host}: set the backend's video base URL to "
+        "https://{WorkspaceId}.{region}.maas.aliyuncs.com/api/v1)"
+    )
+
+
 def native_video_body(request: UnifiedVideoRequest) -> dict[str, Any]:
-    """The native body for ``request.model``: HappyHorse, wan2.7-i2v or Wan 3.x."""
+    """The native body for ``request.model``: HappyWan, HappyHorse, wan2.7-i2v or Wan 3.x."""
     model = request.model.lower()
+    if model.startswith("happywan"):
+        return happywan_body(request)
     if model.startswith("happyhorse"):
         return happyhorse_body(request)
     if model.startswith("wan2.7-i2v"):
@@ -594,7 +674,11 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         "wan2.6-t2i",
     ]
     video_models: ClassVar[list[str]] = [
-        # Wan 3.x, HappyHorse and wan2.7-i2v — the native ``input.media`` body (see ``native_video_body``).
+        # HappyWan, Wan 3.x, HappyHorse and wan2.7-i2v — the native ``input.media`` body (see ``native_video_body``).
+        # HappyWan answers only on the workspace domain, so a backend on a DashScope domain drops it (``__init__``);
+        # happywan-prime-us (the US deployment scope, US (Virginia) only) is in the catalogue for an operator to pin.
+        "happywan",
+        "happywan-prime",
         "wan3.0-video",
         "wan3.0-video-prime",
         "happyhorse-1.1-t2v",
@@ -637,6 +721,10 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         self._video_base = (
             backend.extra.get("video_base_url") or backend.base_url or None
         )
+        # HappyWan answers only on the workspace domain: a backend whose video calls go to a DashScope domain does not
+        # offer it (the operator's own model list, or a pinned model, still can).
+        if _dashscope_domain(self._video_base or _DASHSCOPE_API):
+            self.video_models = [m for m in self.video_models if not m.startswith(_WORKSPACE_ONLY_PREFIXES)]
         # Resolved effective outbound proxy (backend override, else the global
         # the registry folded in). Routed through the aiohttp SDK session below
         # and the httpx poll clients (both must honour the same proxy or the
@@ -1176,14 +1264,15 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         )
 
     async def _create_native_video_task(self, request: UnifiedVideoRequest) -> UnifiedVideoTask:
-        """Submit a Wan 3.x, HappyHorse or wan2.7-i2v task with the native body (``input.media`` + ``parameters``).
+        """Submit a HappyWan, Wan 3.x, HappyHorse or wan2.7-i2v task with the native body (``input.media`` +
+        ``parameters``).
 
         The SDK's ``AioVideoSynthesis`` only knows ``img_url``: last frames, reference images, videos and audio, the
         ``audio`` switch and the resolution tier never reached the model. The poll stays the hand-rolled
         ``get_video_task``.
         """
         body = native_video_body(request)
-        base = (self._video_base or "https://dashscope.aliyuncs.com/api/v1").rstrip("/")
+        base = (self._video_base or _DASHSCOPE_API).rstrip("/")
         url = f"{base}/services/aigc/video-generation/video-synthesis"
         try:
             resp = await self._client_video.post(url, json=body, headers={"X-DashScope-Async": "enable"})
@@ -1203,7 +1292,8 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
             code = data.get("code") if isinstance(data, dict) else None
             message = data.get("message") if isinstance(data, dict) else None
             raise ProviderRequestError(
-                f"dashscope video submit returned HTTP {resp.status_code}: code={code} message={message}",
+                f"dashscope video submit returned HTTP {resp.status_code}: code={code} message={message}"
+                + _workspace_hint(request.model, url),
                 provider="dashscope",
                 status_code=_map_status(resp.status_code) if resp.status_code >= 400 else 502,
                 details={
@@ -1228,7 +1318,7 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         # raises ``AttributeError`` and surfaces as a 502 here. Issuing the GET
         # ourselves (no trailing slash) matches the working curl example and
         # lets us defend against non-200 / missing-output bodies cleanly.
-        base = (self._video_base or "https://dashscope.aliyuncs.com/api/v1").rstrip("/")
+        base = (self._video_base or _DASHSCOPE_API).rstrip("/")
         url = f"{base}/tasks/{task_id}"
         try:
             resp = await self._client_video.get(url)
@@ -1292,6 +1382,9 @@ class DashScopeProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
             video_url = output.get("video_url")
             if video_url:
                 task.video_urls = [video_url]
+            # HappyWan's last frame (return_last_frame), a JPEG of the video's size, is the output's cover
+            if last_frame := output.get("last_frame_url"):
+                task.cover_url = last_frame
             usage = data.get("usage") if isinstance(data.get("usage"), dict) else None
             if usage:
                 task.usage = VideoUsage(

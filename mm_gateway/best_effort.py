@@ -56,6 +56,8 @@ BEST_EFFORT_NATIVE: dict[str, dict[str, frozenset[str]]] = {
         # Seed, camera_fixed and frames are Seedance 1.0 parameters (ModelArk's video API lists only 1.0 pro for them)
         "seedance-2": frozenset({"generate_audio", "watermark", "return_last_frame"}),
         "wan3": frozenset({"seed", "generate_audio", "watermark", "prompt_extend"}),
+        # HappyWan has no seed or prompt rewriting; it returns the last frame and writes mp4 or mov on request
+        "happywan": frozenset({"generate_audio", "watermark", "return_last_frame", "output_format"}),
         "happyhorse": frozenset({"seed", "watermark"}),
         "wan2.7-i2v": frozenset({"negative_prompt", "seed", "watermark", "prompt_extend"}),
         "dashscope-sdk": frozenset({"negative_prompt", "seed", "prompt_extend", "watermark"}),
@@ -113,6 +115,8 @@ def family_of(provider: str | None, model: str | None, modality: str) -> str | N
         if provider == "dashscope":
             if model.startswith("wan3"):
                 return "wan3"
+            if model.startswith("happywan"):
+                return "happywan"
             if model.startswith("happyhorse"):
                 return "happyhorse"
             return "wan2.7-i2v" if model.startswith("wan2.7-i2v") else "dashscope-sdk"

@@ -288,6 +288,29 @@ differs.
   - Models: `wan3.0-video`, `wan3.0-video-prime` (the faster one): 2–30 s, 30 fps, sound by default, up to 8
     shots in one prompt (`Shot N [start-end s]: …`, 2–5 s each,
     [prompt guide](https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-prompt-guide)).
+- **Video (HappyWan, `happywan*`, released 2026-12-07)**: the Wan 3.x native body with more room
+  ([API reference](https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-api-reference)).
+  - **Workspace domain only**: HappyWan answers on `https://{WorkspaceId}.{region}.maas.aliyuncs.com/api/v1`, not on
+    `dashscope.aliyuncs.com` (the DashScope domain gets no new features after 2026-09-30), so point the backend's
+    `DASHSCOPE_VIDEO_BASE_URL` at the workspace domain (only the domain changes;
+    [regions](https://www.alibabacloud.com/help/en/model-studio/regions)). A backend whose video base is a DashScope
+    domain (or unset) does not offer the HappyWan models, so auto mode never tries them there; the backend's own
+    `models` list or `DASHSCOPE_VIDEO_MODEL` still can, and a submit the DashScope domain then refuses says why.
+  - `media`: as Wan 3.x (frames and references are exclusive; frames win), capped at 50 `reference_image`,
+    10 `reference_video` and 10 `reference_audio` (each kind 45 s at most together, 2–45 s a clip).
+  - `parameters`: `resolution` (480P/720P/1080P), `ratio` (Wan 3.x's set), `duration` clamped to 2–45 s (`-1`: the
+    model chooses), `audio` from `include_audio`, `return_last_frame` from `include_last_frame` (its
+    `last_frame_url` becomes the output's `cover_uri`), `output_format` from `file_format` (`mp4` or `mov`; another
+    format is not sent), `watermark` (off by default). There is **no seed or `prompt_extend`** (best effort drops and
+    logs them) and no negative prompt (merged into the prompt).
+  - `reference_task_type` stays `auto`: the model infers text-, image- or reference-to-video, an edit or an extension
+    from the media. `reference`, `edit` or `extend` can be sent in `extra`; an edit or extension then gets
+    `ratio: adaptive`, and an edit `duration: -1`, as the API requires.
+  - Models: `happywan`, `happywan-prime` (the faster one); `happywan-prime-us` (the US deployment scope, US (Virginia)
+    only) is in the catalogue for an operator to pin. 24 fps, sound by default, prompts up to 25,000 characters,
+    multi-shot by shot number or timestamp
+    ([prompt guide](https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-prompt-guide)).
+    Input and output video seconds are both billed (CNY, by output resolution), so no USD price is built in.
 - **Sync vs async URL**: image calls carry `base_address=backend.base_url`
   (the `*_IMAGE_BASE_URL` sync endpoint); video calls carry
   `base_address=backend.extra["video_base_url"]` (the `*_VIDEO_BASE_URL` async

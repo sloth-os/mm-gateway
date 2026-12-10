@@ -1277,3 +1277,113 @@ def test_wan27_i2v_sends_frames_and_driving_audio(provider: DashScopeProvider) -
     assert body["input"]["negative_prompt"] == "blur"
     # 480 snaps to the nearest wan2.7-i2v tier and the duration to its 2 s floor.
     assert body["parameters"] == {"resolution": "720P", "duration": 2, "seed": 7, "prompt_extend": False}
+
+
+# -- HappyWan (2026-12-07): the all-in-one body with more room ------------- #
+
+
+def test_happywan_frames_mode_sends_its_parameters_and_drops_references(provider: DashScopeProvider) -> None:
+    seen = _mount_submit(provider)
+    asyncio.run(provider.create_video_task(UnifiedVideoRequest(
+        model="happywan-prime",
+        content=[text_part("The pumpkin opens."), image_part("https://x.test/first.png", "first_frame"),
+                 image_part("https://x.test/last.png", "last_frame"),
+                 image_part("https://x.test/ref.png", "reference_image"), video_part("https://x.test/clip.mp4")],
+        width=1920, height=1080, duration=60, seed=7, prompt_extend=True, generate_audio=False,
+        return_last_frame=True, output_format="MOV", watermark=True,
+    )))
+    request = seen[0]
+    assert str(request.url) == "https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis"
+    assert request.headers["X-DashScope-Async"] == "enable"
+    body = json.loads(request.content)
+    assert body["model"] == "happywan-prime" and body["input"]["prompt"] == "The pumpkin opens."
+    # Frames and references are exclusive: the frames are kept
+    assert body["input"]["media"] == [{"type": "first_frame", "url": "https://x.test/first.png"},
+                                      {"type": "last_frame", "url": "https://x.test/last.png"}]
+    # 60 s is clamped to 45; HappyWan has no seed or prompt_extend
+    assert body["parameters"] == {"resolution": "1080P", "ratio": "16:9", "duration": 45, "audio": False,
+                                  "return_last_frame": True, "output_format": "mov", "watermark": True}
+
+
+def test_happywan_reference_mode_caps_each_kind(provider: DashScopeProvider) -> None:
+    seen = _mount_submit(provider)
+    content = [text_part("Image 1 dances with Video 1 to Audio 1.")]
+    content += [image_part(f"https://img.test/{i}.png", "reference_image") for i in range(52)]
+    content += [video_part(f"https://vid.test/{i}.mp4") for i in range(11)]
+    content += [audio_part(f"https://aud.test/{i}.wav") for i in range(11)]
+    asyncio.run(provider.create_video_task(
+        UnifiedVideoRequest(model="happywan", content=content, duration=-1, output_format="webm")
+    ))
+    body = json.loads(seen[0].content)
+    kinds = [m["type"] for m in body["input"]["media"]]
+    assert [kinds.count(k) for k in ("reference_image", "reference_video", "reference_audio")] == [50, 10, 10]
+    # -1 lets the model choose the length; webm is not a format HappyWan writes, so it is not sent
+    assert body["parameters"] == {"duration": -1}
+
+
+def test_happywan_edit_and_extension_keep_the_inputs_ratio(provider: DashScopeProvider) -> None:
+    seen = _mount_submit(provider)
+    for task_type in ("edit", "extend"):
+        asyncio.run(provider.create_video_task(UnifiedVideoRequest(
+            model="happywan", content=[text_part("Make Video 1 clay."), video_part("https://vid.test/a.mp4")],
+            width=1280, height=720, duration=8, extra={"reference_task_type": task_type},
+        )))
+    edit, extend = (json.loads(r.content)["parameters"] for r in seen)
+    # An edit keeps the input's length too; an extension's duration is the new footage's
+    assert edit == {"resolution": "720P", "ratio": "adaptive", "duration": -1, "reference_task_type": "edit"}
+    assert extend == {"resolution": "720P", "ratio": "adaptive", "duration": 8, "reference_task_type": "extend"}
+
+
+def test_happywan_refused_on_the_dashscope_domain_says_where_it_is_served(provider: DashScopeProvider) -> None:
+    refusal = httpx.Response(400, json={"code": "InvalidParameter", "message": "The model is not available."})
+    _mount_submit(provider, refusal)
+    with pytest.raises(ProviderRequestError) as err:
+        asyncio.run(provider.create_video_task(UnifiedVideoRequest(model="happywan", content=[text_part("x")])))
+    assert "served only on the workspace domain" in str(err.value) and "maas.aliyuncs.com/api/v1" in str(err.value)
+    assert err.value.details["upstream_code"] == "InvalidParameter"
+    # Another model on the DashScope domain, or HappyWan on the workspace domain: the upstream's answer alone
+    with pytest.raises(ProviderRequestError) as err:
+        asyncio.run(provider.create_video_task(UnifiedVideoRequest(model="wan3.0-video", content=[text_part("x")])))
+    assert "workspace domain" not in str(err.value)
+    provider._video_base = "https://llm-abc.cn-beijing.maas.aliyuncs.com/api/v1"
+    seen = _mount_submit(provider, refusal)
+    with pytest.raises(ProviderRequestError) as err:
+        asyncio.run(provider.create_video_task(UnifiedVideoRequest(model="happywan", content=[text_part("x")])))
+    assert "workspace domain" not in str(err.value)
+    assert str(seen[0].url) == (
+        "https://llm-abc.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis"
+    )
+
+
+def test_happywan_poll_returns_the_last_frame_as_the_cover(provider: DashScopeProvider) -> None:
+    polled = _mount_video(provider, lambda req: httpx.Response(200, json={
+        "output": {"task_status": "SUCCEEDED", "video_url": "https://x/v.mp4", "last_frame_url": "https://x/last.jpg"},
+        "usage": {"video_count": 1, "duration": 13.24, "input_video_duration": 6.62, "output_video_duration": 6.62,
+                  "fps": 24, "SR": 720, "ratio": "16:9"},
+    }))
+    provider._video_base = "https://llm-abc.cn-beijing.maas.aliyuncs.com/api/v1"
+    task = asyncio.run(provider.get_video_task("hw-task"))
+    assert polled == ["https://llm-abc.cn-beijing.maas.aliyuncs.com/api/v1/tasks/hw-task"]
+    assert task.status == "succeeded"
+    assert task.video_urls == ["https://x/v.mp4"] and task.cover_url == "https://x/last.jpg"
+    assert task.usage is not None and task.usage.extra["output_video_duration"] == 6.62
+
+
+@pytest.mark.parametrize(("video_base", "offered"), [
+    (None, False),  # the SDK default, dashscope.aliyuncs.com
+    ("https://dashscope-intl.aliyuncs.com/api/v1", False),
+    ("https://cn-hongkong.dashscope.aliyuncs.com/api/v1", False),
+    ("https://llm-abc.cn-beijing.maas.aliyuncs.com/api/v1", True),
+    ("https://ai.proxy.test/api/v1", True),  # a DashScope-compatible gateway may serve it
+])
+def test_happywan_is_offered_only_where_it_can_answer(video_base: str | None, offered: bool) -> None:
+    backend = BackendConfig(name="dashscope", type="dashscope", api_key="ds-key", base_url=video_base)
+    models = DashScopeProvider(backend).video_models
+    assert ({"happywan", "happywan-prime"} <= set(models)) is offered
+    # Every other model stays, in order
+    assert [m for m in models if not m.startswith("happywan")] == [
+        m for m in DashScopeProvider.video_models if not m.startswith("happywan")]
+    # The class list is untouched, newest first; happywan-prime-us (US (Virginia) only) is pinned, not offered
+    assert DashScopeProvider.video_models[:2] == ["happywan", "happywan-prime"]
+    assert "happywan-prime-us" not in DashScopeProvider.video_models
+    assert all(dashscope_mod.native_media_model(m) for m in ("happywan", "happywan-prime", "happywan-prime-us"))

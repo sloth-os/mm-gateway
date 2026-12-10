@@ -87,8 +87,8 @@ Two more flags tell a client how to shape a request: `exclusive_frames_and_refer
 `last_frame` cannot be combined with reference images, videos or audio in one request: the adapter keeps the frames
 and drops the references, so the client chooses the mode) and `supports_negative_prompt: false` (the model has no
 negative prompt field: `negative_prompt` is [merged into the prompt](unification.md#best-effort)). The first is documented for
-Wan 3.0, Seedance 2.x, MiniMax H3 and the Vidu models with both modes, the second for Wan 3.0, Gemini Omni Flash
-and Vidu.
+Wan 3.0, HappyWan, Seedance 2.x, MiniMax H3 and the Vidu models with both modes, the second for Wan 3.0, HappyWan,
+Gemini Omni Flash and Vidu.
 
 `min_input_images` marks a model that cannot work from the prompt alone (image-to-video, first-last-frame or
 reference-only): a request with fewer input images never routes to it. Vidu documents it for every model without
@@ -100,7 +100,8 @@ viduq1-classic and vidu2.0) and for viduq1 images (reference-to-image only).
 Some video models render a whole sequence in one request: several shots separated by hard cuts, described in the
 prompt. The catalogue records how many as `max_shots`; clients (Rideo groups a scene's shots by it) keep the
 request within `max_shots` and `max_duration_seconds`. Wan 3.0 is one: up to 8 shots of 2–5 s in at most 30 s, each
-introduced as `Shot N [start-end s]:` after an overall description.
+introduced as `Shot N [start-end s]:` after an overall description. HappyWan is another: its prompt guide's examples
+cut up to 59 shots into one generation of at most 45 s, set by shot number or by timestamp (to 0.1 s).
 
 Enhancement models take a `reference_video` and return it upscaled to the requested `dimensions`
 (`supports_upscale`) or interpolated to the requested `fps` (`supports_frame_interpolation`, up to `max_fps`).

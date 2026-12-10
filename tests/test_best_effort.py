@@ -7,7 +7,7 @@ import pytest
 from mm_gateway.best_effort import BEST_EFFORT_NATIVE, adapt_request, family_of
 from mm_gateway.models.limits import limits_for
 from mm_gateway.observability.httplog import _truncate
-from mm_gateway.providers.dashscope import wan3_body
+from mm_gateway.providers.dashscope import happywan_body, wan3_body
 from mm_gateway.schemas.image import ImageImagePart, UnifiedImageRequest, image_part
 from mm_gateway.schemas.image import text_part as image_text
 from mm_gateway.schemas.music import UnifiedMusicRequest
@@ -148,6 +148,18 @@ class TestDropped:
         request = video(model="doubao-seedance-1-0-pro-250528", seed=7)
         assert adapt_request(request, "volcengine", "video", limits_for(request.model, "video"))[1] == []
 
+    def test_happywan_has_no_seed_or_prompt_rewriting(self):
+        request = video(model="happywan-prime", seed=7, prompt_extend=True, negative_prompt="flicker", duration=60,
+                        generate_audio=False, return_last_frame=True, output_format="mov", watermark=False)
+        adapted, adjustments = wan(request)
+        assert actions(adjustments) == {"seed": "dropped", "prompt_extend": "dropped", "negative_prompt": "merged",
+                                        "duration": "translated"}
+        assert adapted.duration == 45 and "Avoid: flicker." in adapted.prompt()
+        # Its sound switch, last frame, file format and watermark go to the model as they are
+        parameters = happywan_body(adapted)["parameters"]
+        assert parameters == {"duration": 45, "audio": False, "return_last_frame": True, "output_format": "mov",
+                              "watermark": False}
+
     def test_seedance_2_frames_become_seconds(self):
         request = video(model="doubao-seedance-2-0-260128", frame_count=121)
         adapted, adjustments = adapt_request(request, "volcengine", "video", limits_for(request.model, "video"))
@@ -202,6 +214,7 @@ class TestAttempts:
             ("openrouter", "any", "image"),
             ("volcengine", "doubao-seedance-2-0-260128", "video"),
             ("volcengine", "doubao-seedance-1-0-pro-250528", "video"), ("dashscope", "wan3.0-video", "video"),
+            ("dashscope", "happywan", "video"),
             ("dashscope", "happyhorse-1.1-t2v", "video"), ("dashscope", "wan2.7-i2v", "video"),
             ("dashscope", "wan2.6-t2v", "video"), ("openai", "sora-2", "video"), ("google", "veo-3.1", "video"),
             ("vertex", "gemini-omni-1.1-flash", "video"), ("xai", "grok-imagine-video", "video"),
