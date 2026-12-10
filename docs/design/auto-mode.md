@@ -149,7 +149,8 @@ All-in-one models change or continue a video as well as make one. A request says
 the light), keeping its length; `extend` continues it before or after it, the prompt saying which ("Extend Video 1
 after its end: …"), and for one direction the output is the new footage alone. The catalogue lists them with
 `supports_video_edit` and `supports_video_extension`; the Fit stage passes an edit or an extension only to a model
-documented to do it, never to one that would make a new video. HappyWan does both (its `reference_task_type`).
+documented to do it, never to one that would make a new video. HappyWan does both (its `reference_task_type`); its
+extension takes the video alone, so images and audio sent with one are left out and reported as dropped.
 Such models may bill the input's seconds as well as the output's: a task reports them as
 `usage.input_duration_seconds` and `usage.duration_seconds`, while an estimate counts the output's alone, since the
 input's length is not known before the task. Operators declare their own models in `catalog.models`:

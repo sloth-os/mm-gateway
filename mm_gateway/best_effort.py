@@ -289,6 +289,16 @@ def adapt_request(request: Any, provider: str | None, modality: str, limits: Any
             out.append(Adjustment(parameter.field, "merged", "nothing to add"))
     if modality == "image" and "input_images" not in native and request.input_images():
         out.append(Adjustment("input_images", "dropped", f"{len(request.input_images())} image(s)"))
+    # HappyWan's extension continues its video and takes nothing else ("extend only supports reference_video",
+    # although the API's media table lists images and audio with it): frames, reference images and audio are left out
+    if modality == "video" and family == "happywan" and getattr(request, "operation", None) == "extend":
+        kept = [part for part in request.content
+                if getattr(getattr(part, "root", part), "type", None) not in ("image_url", "audio_url")]
+        if len(kept) < len(request.content):
+            out.append(Adjustment("input", "dropped", f"{len(request.content) - len(kept)} image or audio part(s): "
+                                                      "an extension takes only its video"))
+            request = request.model_copy(update={"content": kept})
+            updates["content"] = kept
     # What is merged gives way to the model's limit; the client's own prompt never does
     room = None if not limits.max_prompt_chars else limits.max_prompt_chars - len(prompt)
     merged: list[str] = []

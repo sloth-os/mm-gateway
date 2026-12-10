@@ -267,3 +267,19 @@ def test_families_only_name_fields_of_their_request(modality):
     model = {"image": UnifiedImageRequest, "video": UnifiedVideoRequest, "music": UnifiedMusicRequest}[modality]
     for row in BEST_EFFORT_NATIVE[modality].values():
         assert row - {"input_images"} <= set(model.model_fields)
+
+
+def test_happywan_extension_takes_only_its_video():
+    from mm_gateway.schemas.video import audio_part, image_part, video_part
+    content = [video_part("https://x.test/scene1.mp4"), image_part("https://x.test/sammy.png", "reference_image"),
+               audio_part("https://x.test/voice.wav")]
+    limits = limits_for("happywan", "video")
+    extend = video(model="happywan", operation="extend", duration=24, parts=content)
+    adapted, adjustments = adapt_request(extend, "dashscope", "video", limits)
+    assert [p.root.type for p in adapted.content] == ["text", "video_url"]
+    assert [(a.parameter, a.action) for a in adjustments if a.parameter == "input"] == [("input", "dropped")]
+    # The client's request is untouched, and a new video keeps its references
+    assert len(extend.content) == 4
+    new = extend.model_copy(update={"operation": "generate"})
+    adapted, adjustments = adapt_request(new, "dashscope", "video", limits)
+    assert len(adapted.content) == 4 and not [a for a in adjustments if a.parameter == "input"]

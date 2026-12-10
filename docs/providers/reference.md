@@ -305,7 +305,11 @@ differs.
     logs them) and no negative prompt (merged into the prompt).
   - `reference_task_type` follows `parameters.operation`: `edit` or `extend` sends that task (with `ratio:
     adaptive`, and an edit `duration: -1`, as the API requires); `generate` or no operation leaves it `auto`, where
-    the model infers text-, image- or reference-to-video from the media. `extra` can still name a task.
+    the model infers text-, image- or reference-to-video from the media. `extra` can still name a task. An
+    extension takes its video alone: HappyWan refuses anything else ("extend only supports reference_video",
+    though the API's media table lists images and audio with it), so best effort leaves out frames, reference
+    images and audio sent with `operation: extend` and lists them in `routing.adjustments`; the prompt names the
+    characters by what Video 1 shows.
   - Usage: a poll's `output_video_duration` is the task's `duration_seconds` and its `input_video_duration` (the
     edited or extended video) its `input_duration_seconds`, fractions kept; Wan 2.x's `video_duration` still maps.
   - Models: `happywan`, `happywan-prime` (the faster one); `happywan-prime-us` (the US deployment scope, US (Virginia)
