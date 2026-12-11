@@ -682,6 +682,10 @@ _LIMITS["doubao-seedream-5-5-261028"] = replace(_seedream5,
           "(background auto/transparent/opaque in extra.extra_body); layer_decomposition (1 base image + up to 99 "
           "layers, max_images 2-100, rich-text OCR) via extra.",
     source_urls=(_ARK_IMAGE_API, "https://docs.volcengine.com/docs/82379/2833740", _ARK_MODELS))
+# The ctaigw aggregator serves Seedream 5.5 as doubao-seedream-5.5: the same model under the aggregator's name.
+_LIMITS["doubao-seedream-5.5"] = replace(_LIMITS["doubao-seedream-5-5-261028"],
+    notes="The ctaigw aggregator's name for doubao-seedream-5-5-261028. "
+          + _LIMITS["doubao-seedream-5-5-261028"].notes)
 _ARK_VIDEO_RATIOS = ("16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive")
 # Seedance 1.0 renders silent video (generate_audio is a Seedance 2.x parameter).
 _seedance1 = ModelLimits(
@@ -1371,9 +1375,14 @@ def limits_for(model: str, modality: str) -> ModelLimits:
     return entry
 
 
+def is_catalogued(model: str) -> bool:
+    """Whether the built-in catalogue has an entry for ``model`` (in any modality)."""
+    return model in _LIMITS or any(name == model for name, _ in _MODALITY_LIMITS)
+
+
 def builtin_limits() -> dict[str, ModelLimits]:
     """The built-in catalogue (a copy; :class:`mm_gateway.models.catalog.Catalog` merges overrides)."""
     return dict(_LIMITS)
 
 
-__all__ = ["Lifecycle", "ModelLimits", "builtin_limits", "limits_for", "utc_today"]
+__all__ = ["Lifecycle", "ModelLimits", "builtin_limits", "is_catalogued", "limits_for", "utc_today"]

@@ -2141,8 +2141,11 @@ export interface components {
         Usage: {
             /** Cost */
             cost?: number | null;
-            /** Cost Source */
-            cost_source?: ("provider" | "estimate") | null;
+            /**
+             * Cost Source
+             * @description `provider`: the provider reported the cost; `usage`: what the task reports it made (a video's seconds, and the seconds of input video it read) at the model's list price for its size; `estimate`: the routing estimate.
+             */
+            cost_source?: ("provider" | "usage" | "estimate") | null;
             /** Currency */
             currency?: "USD" | null;
             /** Duration Seconds */

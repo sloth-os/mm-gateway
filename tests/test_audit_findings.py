@@ -97,10 +97,10 @@ class TestNothingIsNotASuccess:
     def test_seedream_says_why_it_returned_nothing(self) -> None:
         provider = VolcengineProvider.__new__(VolcengineProvider)
 
-        async def generate(**_: Any) -> Any:
+        async def post(*_: Any, **__: Any) -> Any:
             return SimpleNamespace(data=[SimpleNamespace(url=None, b64_json=None, error=SimpleNamespace(message="sensitive"))])
 
-        provider._ark = SimpleNamespace(images=SimpleNamespace(generate=generate))
+        provider._ark = SimpleNamespace(post=post)
         with pytest.raises(TaskFailedError, match="sensitive"):
             asyncio.run(provider._generate_image(image_request()))
 

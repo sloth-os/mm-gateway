@@ -177,9 +177,9 @@ differs.
 ## volcengine-ark — `volcenginesdkarkruntime` (env `ARK_API_KEY`)
 
 - **Client**: `from volcenginesdkarkruntime import AsyncArk; AsyncArk(api_key=, base_url=)`; base default `https://ark.cn-beijing.volces.com/api/v3`.
-- **Image** (Seedream, OpenAI-compat): `client.images.generate(model, prompt, image=, size=, response_format=, seed=, guidance_scale=, watermark=, optimize_prompt_options=, sequential_image_generation=, sequential_image_generation_options=, output_format=, layer_decomposition=, stream=, extra_body=, ...)`; `image` takes URLs and `data:` URIs, and inline parts go as `data:` URIs. The adapter sends `size`, `response_format`, `watermark`, `output_format` and the input images, plus `extra` as keyword arguments. It sends no `seed` or `guidance_scale`: only Seedream 3.0 (offline) took them. `background` and `layer_decomposition_options` are not SDK arguments, so they go in `extra.extra_body`. Models ([model list](https://docs.volcengine.com/docs/82379/1330310), [image API](https://docs.volcengine.com/docs/82379/1541523)):
-  - `doubao-seedream-5-5-261028`: multi-turn editing; up to 10 references; one image; 1K/1.5K/2K or WxH up to 8,294,400 px (3840x2160 at 16:9); native RGBA from text or references; layers: 1 base image + up to 99, with rich-text OCR.
-  - `doubao-seedream-5-0-pro-260628`, `doubao-seedream-5-0-flash-260915`: up to 10 references; one image; 1K/1.5K/2K or WxH up to 4,624,220 px; layers: 1 base image + up to 16.
+- **Image** (Seedream, OpenAI-compat): the SDK's `client.images.generate(model, prompt, image=, size=, response_format=, seed=, guidance_scale=, watermark=, optimize_prompt_options=, sequential_image_generation=, sequential_image_generation_options=, tools=, output_format=, layer_decomposition=, stream=, extra_body=, ...)` sends every argument it has, the unset ones as JSON `null`, so the adapter posts the body itself (`client.post("/images/generations", body=, cast_to=ImagesResponse)`) with only what is set: `model`, `prompt`, `size`, `response_format`, `watermark`, `output_format`, the input images (`image`: URLs and `data:` URIs; inline parts go as `data:` URIs) and `extra`, whose `extra_body` (`background`, `layer_decomposition_options`) is merged into the body as the SDK would; `extra_headers`, `extra_query` and `timeout` stay request options, `stream` is never sent and no field is ever `null`. It sends no `seed` or `guidance_scale`: only Seedream 3.0 (offline) took them, and Seedream 5.x documents neither, nor group generation, web search or streaming. Models ([model list](https://docs.volcengine.com/docs/82379/1330310), [image API](https://docs.volcengine.com/docs/82379/1541523)):
+  - `doubao-seedream-5-5-261028`: multi-turn editing; up to 10 references; one image; 1K/1.5K/2K or WxH up to 8,294,400 px (3840x2160 at 16:9); native RGBA from text or references; layers: 1 base image + up to 99, with rich-text OCR. Built-in price (BytePlus's list price for the same version, `dola-seedream-5-5-261028`, [model pricing](https://docs.byteplus.com/en/docs/modelark/model-pricing), checked 2026-12-11): $0.008 an input image, and an output image by its pixels: $0.020 up to 1536² × 1.05² (2,601,123), $0.035 up to 2048² × 1.05² (4,624,220), $0.079 up to 2880² (8,294,400). The ctaigw aggregator serves it as `doubao-seedream-5.5`, a catalogue entry with the same limits and price.
+  - `doubao-seedream-5-0-pro-260628`, `doubao-seedream-5-0-flash-260915`: up to 10 references; one image; 1K/1.5K/2K or WxH up to 4,624,220 px; layers: 1 base image + up to 16. Flash has a built-in price, $0.018 an image (input images free); Pro's first input image is free and each further one $0.003, which the price fields cannot say, so it has none.
   - `doubao-seedream-4-0-260415` (also served as `doubao-seedream-4-0-20260415`): up to 14 references; group output (references + images ≤ 15); 1K/2K/4K; JPEG only.
   - Offline: `doubao-seedream-4-0-250828` (since 2026-11-24) and `doubao-seedream-3-0-t2i-250415` (since 2026-05-11).
 
@@ -316,10 +316,13 @@ differs.
     only) is in the catalogue for an operator to pin. 24 fps, sound by default, prompts up to 25,000 characters,
     multi-shot by shot number or timestamp
     ([prompt guide](https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-prompt-guide)).
-    Input and output video seconds are both billed (CNY, by output resolution), so no USD price is built in: an
-    operator who knows its own rate (a reseller's, say) sets it in `catalog.models`, e.g.
-    `happywan: {price: {per_second_tiers: [{max_longest_side: 1280, per_second: …}, {max_longest_side: 2206,
-    per_second: …}]}}`, and tasks then report a cost.
+    Input and output video seconds are both billed, by the output's resolution. Built-in prices (Model Studio's
+    International list, [model pricing](https://www.alibabacloud.com/help/en/model-studio/model-pricing), checked
+    2026-12-11), output and input per second at 480P/720P/1080P: `happywan` $0.05/$0.10/$0.20 both ways;
+    `happywan-prime` $0.068/$0.14/$0.28 out and $0.0408/$0.084/$0.168 in. Wan 3.0 likewise: `wan3.0-video`
+    $0.05/$0.10/$0.20, `wan3.0-video-prime` $0.068/$0.14/$0.28, input seconds at the same rate. A task's cost is
+    the seconds it reports made and read at those rates (`usage.cost_source: usage`); an operator with another
+    rate (a reseller's, a region's) overrides it in `catalog.models`.
 - **Sync vs async URL**: image calls carry `base_address=backend.base_url`
   (the `*_IMAGE_BASE_URL` sync endpoint); video calls carry
   `base_address=backend.extra["video_base_url"]` (the `*_VIDEO_BASE_URL` async

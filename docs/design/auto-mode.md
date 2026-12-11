@@ -228,8 +228,12 @@ a reseller's price, a self-hosted model's cost).
 | Field | Applies to | Meaning |
 |---|---|---|
 | `per_second` | video, music | price per output second |
-| `per_second_tiers` | video | `[{max_longest_side, per_second}]` ascending; the first tier whose `max_longest_side` covers the requested size applies, else the last |
+| `per_second_tiers` | video | `[{max_longest_side, per_second}]` ascending; the first tier whose `max_longest_side` covers the requested size applies, else the last; an open size, the first |
+| `per_input_second` | video | price per second of input video (an edit's or extension's source, a reference video) |
+| `per_input_second_tiers` | video | `[{max_longest_side, per_second}]` like `per_second_tiers`, chosen by the **output's** size as the providers bill input video |
 | `per_image` | image | price per output image |
+| `per_image_tiers` | image | `[{max_pixels, per_image}]` ascending; the first tier whose `max_pixels` covers the output's width × height applies (`2K`-style sizes count as their square), else the last; an open size, the first |
+| `per_input_image` | image | price per image the request sends |
 | `per_request` | generation | flat price per task (for example per song) |
 | `per_character` | speech | price per input text character |
 | `per_clone` | voice cloning | complete flat price for creating a voice |
@@ -238,11 +242,15 @@ Estimate of one task:
 
 | Modality | Estimate |
 |---|---|
-| image | `output_count` (default 1) × `per_image` + `per_request` |
-| video | `duration_seconds` (default: the model's minimum duration, else 5 s) × the tier's `per_second` (else `per_second`) + `per_request` |
+| image | input images × `per_input_image` + `output_count` (default 1) × the pixel tier's `per_image` (else `per_image`) + `per_request` |
+| video | `duration_seconds` (default: the model's minimum duration, else 5 s) × the tier's `per_second` (else `per_second`) + `per_request`; input video is not known before the task runs, so it is priced from usage |
 | music | `duration_seconds` (default 30 s) × `per_second` + `per_request` |
 | audio (speech) | input text characters × `per_character` + `per_request` |
 | audio (cloning) | `per_clone` |
+
+Built in are the official list prices of Google's Veo, Gemini image and Lyria models, Seedream 5.5 (and the
+ctaigw aggregator's `doubao-seedream-5.5`) and 5.0 Flash, and Model Studio's HappyWan and Wan 3.0 (International)
+([providers](../providers/reference.md)).
 
 A model with none of these fields is **unpriced**: its estimate is `null`.
 Speech also remains unpriced when only a duration price is known; cloning
@@ -276,8 +284,8 @@ Every task's `usage` carries its cost once known:
 
 | Member | Meaning |
 |---|---|
-| `usage.cost` | USD. The provider-reported cost when the provider returns one, else the estimate of the served candidate (for succeeded tasks). |
-| `usage.cost_source` | `provider` or `estimate` |
+| `usage.cost` | USD. The provider-reported cost when the provider returns one; else, for a succeeded video, the seconds it reports made (`duration_seconds`) and read (`input_duration_seconds`) at the rates of the served model at the request's size; else the estimate of the served candidate (for succeeded tasks). |
+| `usage.cost_source` | `provider`, `usage` or `estimate` |
 | `usage.currency` | `USD` |
 
 ## Budgets and the ledger
@@ -294,8 +302,8 @@ not admissible while any cap applies (`budget.allow_unpriced: true` in configura
 an unknown cost cannot be proven to fit.
 
 The **ledger** reserves a task's estimate when the provider accepts it, and settles when the background
-monitor sees the task finish: a succeeded task moves its actual cost (provider-reported, else the estimate)
-to `spent`; a failed, cancelled or expired task releases the reservation without cost. Reservation makes
+monitor sees the task finish: a succeeded task moves its actual cost (provider-reported, else what a video
+reports it made and read at the rates kept with its reservation, else the estimate) to `spent`; a failed, cancelled or expired task releases the reservation without cost. Reservation makes
 concurrent creates safe: ten parallel requests cannot each see the same remaining budget.
 
 `GET /v1/usage` reports the authenticated key's spend:
@@ -330,6 +338,7 @@ catalog:
     sora-2: {retired_on: "2026-09-24"}
     my-self-hosted-ltx: {supports_audio_output: true, price: {per_second: 0.01}}
     veo-3.1-generate-preview: {price: {per_second_tiers: [{max_longest_side: 1920, per_second: 0.32}]}}
+    my-reseller-seedream: {same_as: doubao-seedream-5-5-261028, price: {per_image: 0.015}}
 
 budget:
   allow_unpriced: false
@@ -340,6 +349,12 @@ keys:
     allow_tags: [production]
     budget: {limit_usd: 500, period: month, scopes_limit_usd: 100}
 ```
+
+`same_as` gives a name the limits and price of a built-in catalogue entry (an aggregator's or reseller's name for
+a model the catalogue knows), with the name's own fields and price on top; it must name another built-in entry.
+A name without an entry is permissive and unpriced: routing assumes it can do anything, budgets cannot admit it,
+and clients that read its limits fall back to their own defaults. The management configuration takes the same
+overrides as `catalog_models`.
 
 A profile may set `tags` (backends must carry one of them), `optimize`, `max_cost_usd` and `fallback`.
 Request members override the profile member by member.

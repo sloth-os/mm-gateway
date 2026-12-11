@@ -3727,6 +3727,7 @@
               {
                 "enum": [
                   "provider",
+                  "usage",
                   "estimate"
                 ],
                 "type": "string"
@@ -3735,6 +3736,7 @@
                 "type": "null"
               }
             ],
+            "description": "`provider`: the provider reported the cost; `usage`: what the task reports it made (a video's seconds, and the seconds of input video it read) at the model's list price for its size; `estimate`: the routing estimate.",
             "title": "Cost Source"
           },
           "currency": {

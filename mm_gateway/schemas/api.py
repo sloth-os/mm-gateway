@@ -148,7 +148,14 @@ class Usage(BaseModel):
     model_config = _RESPONSE
 
     cost: float | None = None
-    cost_source: Literal["provider", "estimate"] | None = None
+    cost_source: Literal["provider", "usage", "estimate"] | None = Field(
+        None,
+        description=(
+            "`provider`: the provider reported the cost; `usage`: what the task reports it made (a video's "
+            "seconds, and the seconds of input video it read) at the model's list price for its size; "
+            "`estimate`: the routing estimate."
+        ),
+    )
     currency: Literal["USD"] | None = None
     input_characters: int | None = None
     input_tokens: int | None = None

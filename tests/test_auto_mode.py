@@ -163,6 +163,33 @@ def test_estimates_use_size_tiers_duration_and_counts():
     assert ModelPrice(per_second_tiers=(PriceTier(1280, 0.1), PriceTier(1920, 0.12))).rate_for(1920) == 0.12
 
 
+def test_estimates_price_input_images_pixel_tiers_and_input_seconds():
+    catalog = Catalog()
+    seedream = catalog.price_for("doubao-seedream-5-5-261028")
+    image = limits_for("doubao-seedream-5-5-261028", "image")
+    # Each input image is 0.008; the output by its pixels: 0.020, 0.035 or 0.079
+    assert estimate_cost(seedream, modality="image", limits=image, output_pixels=1280 * 720,
+                         input_image_count=3) == pytest.approx(0.044)
+    assert estimate_cost(seedream, modality="image", limits=image, output_pixels=2560 * 1440,
+                         input_image_count=7) == pytest.approx(0.091)
+    assert estimate_cost(seedream, modality="image", limits=image, output_pixels=3840 * 2160) == pytest.approx(0.079)
+    # The tiers' edges are 1536² × 1.05² and 2048² × 1.05²; an open size is the smallest tier
+    assert seedream.image_price_for(2_601_123) == 0.020 and seedream.image_price_for(2_601_124) == 0.035
+    assert seedream.image_price_for(4_624_221) == 0.079 and seedream.image_price_for(None) == 0.020
+    happywan = catalog.price_for("happywan")
+    video = limits_for("happywan", "video")
+    assert estimate_cost(happywan, modality="video", limits=video, duration_seconds=27,
+                         longest_side=1920) == pytest.approx(5.4)
+    # An extension that reads 27 s to make 4 s pays for both, at the output's resolution
+    assert estimate_cost(happywan, modality="video", limits=video, duration_seconds=4, longest_side=1920,
+                         input_video_seconds=27) == pytest.approx(6.2)
+    prime = catalog.price_for("happywan-prime")
+    assert (prime.rate_for(1280), prime.input_rate_for(1280)) == (0.14, 0.084)
+    # 480P as the router measures it (853), and a 21:9 1080P output beyond the last tier
+    assert prime.rate_for(853) == 0.068 and prime.rate_for(2206) == 0.28
+    assert catalog.price_for("wan3.0-video-prime").input_rate_for(1920) == 0.28
+
+
 def test_catalog_overrides_retire_price_and_flag_models():
     catalog = Catalog(parse_overrides({
         "veo-3.1-generate-preview": {"retired_on": "2026-09-30", "replacement": "veo-3.1-fast-generate-preview"},
@@ -213,12 +240,43 @@ def test_catalog_declares_performance_models():
     assert "supports_performance" not in catalog.public_limits("veo-3.1-generate-preview", "video")
 
 
+def test_aggregator_names_take_a_catalogued_models_limits_and_price():
+    catalog = Catalog(parse_overrides({
+        "my-seedream": {"same_as": "doubao-seedream-5-5-261028", "notes": "a reseller's name"},
+        "cheap-seedream": {"same_as": "doubao-seedream-5-5-261028", "price": {"per_image": 0.01}},
+        "my-image": {"modality": "image", "price": {
+            "per_input_image": 0.01,
+            "per_image_tiers": [{"max_pixels": 1_000_000, "per_image": 0.02}, {"max_pixels": 4_000_000, "per_image": 0.04}],
+        }},
+    }), today=lambda: TODAY)
+    # ctaigw's name for Seedream 5.5 is built in
+    public = catalog.public_limits("doubao-seedream-5.5", "image")
+    assert public["max_input_images"] == 10 and public["max_output_count"] == 1
+    assert public["price"]["per_input_image"] == 0.008
+    assert public["price"]["per_image_tiers"][0] == {"max_pixels": 2_601_123, "per_image": 0.02}
+    mine = catalog.limits_for("my-seedream", "image")
+    assert mine.max_input_images == 10 and mine.notes == "a reseller's name"
+    assert catalog.price_for("my-seedream") is catalog.price_for("doubao-seedream-5-5-261028")
+    assert catalog.price_for("cheap-seedream").per_image == 0.01
+    assert catalog.public_limits("my-image", "image")["price"] == {
+        "currency": "USD", "per_input_image": 0.01,
+        "per_image_tiers": [{"max_pixels": 1_000_000, "per_image": 0.02}, {"max_pixels": 4_000_000, "per_image": 0.04}],
+    }
+    # A name without an entry stays permissive and unpriced
+    assert catalog.limits_for("unknown-seedream", "image").max_input_images is None
+    assert catalog.price_for("unknown-seedream") is None
+
+
 @pytest.mark.parametrize("raw", [
     {"m": {"retired_on": "next tuesday"}},
     {"m": {"unknown_field": 1}},
     {"m": {"price": {"per_second": -1}}},
     {"m": {"price": {"currency": "EUR", "per_second": 1}}},
     {"m": {"modality": "speech"}},
+    {"m": {"same_as": "no-such-model"}},
+    {"doubao-seedream-5-5-261028": {"same_as": "doubao-seedream-5-5-261028"}},
+    {"m": {"price": {"per_image_tiers": [{"max_pixels": 0, "per_image": 0.1}]}}},
+    {"m": {"price": {"per_input_second_tiers": [{"max_longest_side": 1280, "per_second": -0.1}]}}},
 ])
 def test_catalog_overrides_are_validated(raw):
     with pytest.raises(ConfigError):
@@ -309,6 +367,8 @@ def test_pinned_retired_model_is_gone_unless_fallback_any():
     assert task.routing == {
         "requested_model": "sora-2", "fallback": True, "fallback_reason": "model_retired",
         "attempts": 1, "optimize": "balanced", "estimated_cost": pytest.approx(3.2),
+        # Veo's rate at the request's size, kept with the task to price the seconds it reports
+        "_cost_rates": {"per_second": 0.4},
     }
 
 
@@ -605,6 +665,55 @@ def test_task_resource_reports_routing_and_the_estimated_cost():
         assert usage["models"] == [{"model": "veo-3.1-generate-preview", "modality": "video",
                                     "spent_usd": 3.2, "tasks": 1}]
         assert client.get("/v1/usage", params={"scope": "nope"}).json()["scopes"][0]["spent_usd"] == 0.0
+
+
+class Reporting(Scripted):
+    """Reports the seconds it made and the seconds of input video it read, and no cost."""
+
+    def __init__(self, name: str, models: list[str], made: float, read: float | None):
+        super().__init__(name, models)
+        self.made, self.read = made, read
+
+    async def get_video_task(self, task_id: str) -> UnifiedVideoTask:
+        task = await super().get_video_task(task_id)
+        task.usage = VideoUsage(video_count=1, video_duration=self.made, input_video_duration=self.read)
+        return task
+
+
+def test_a_video_costs_what_it_reports_it_made_and_read():
+    # An extension: 4 s asked, 4.04 s made from 27 s of input video, at HappyWan's 1080P rate both ways
+    app = _app([Reporting("hw", ["happywan"], made=4.04, read=27.0)])
+    body = {"model": "happywan", "input": [{"type": "text", "text": "extend it"}],
+            "parameters": {"duration_seconds": 4, "dimensions": {"width": 1920, "height": 1080}}}
+    before = METRICS.counters.get("gateway_cost_usd_total", {}).copy()
+    with TestClient(app) as client:
+        created = client.post("/v1/videos", json={**body, "routing": {"budget": {"scope": "s", "limit_usd": 50}}})
+        assert created.status_code == 202
+        assert created.json()["routing"]["estimated_cost"] == pytest.approx(0.8)
+        # The rates kept for the reported seconds stay the gateway's own
+        assert not any(name.startswith("_") for name in created.json()["routing"])
+        done = _poll(client, created.json()["links"]["self"])
+        assert done["usage"]["cost"] == pytest.approx(4.04 * 0.2 + 27 * 0.2)
+        assert done["usage"]["cost_source"] == "usage"
+        assert done["usage"]["input_duration_seconds"] == 27.0
+        usage = client.get("/v1/usage").json()
+        assert usage["models"] == [{"model": "happywan", "modality": "video", "spent_usd": 6.208, "tasks": 1}]
+    label = (("key", "test"), ("modality", "video"), ("model", "happywan"), ("source", "usage"))
+    after = METRICS.counters["gateway_cost_usd_total"]
+    assert after[label] - before.get(label, 0.0) == pytest.approx(6.208)
+
+
+def test_a_video_without_reported_seconds_keeps_its_estimate():
+    ledger = CostLedger()
+    key = KeyConfig(id="t", key="")
+    hold = ledger.hold(key, scope=None, client_limit=None, model="happywan", modality="video", amount=0.8,
+                       rates={"per_second": 0.2, "per_input_second": 0.2})
+    ledger.bind(hold, modality="video", backend="b", task_id="t1")
+    assert ledger.rates(modality="video", backend="b", task_id="t1") == {"per_second": 0.2, "per_input_second": 0.2}
+    from mm_gateway.auto_mode import settlement
+    settlement(ledger, "video", "b")(UnifiedVideoTask(task_id="t1", provider="b", model="happywan",
+                                                      status="succeeded", video_urls=["https://x.test/v.mp4"]))
+    assert ledger.usage(key)["models"] == [{"model": "happywan", "modality": "video", "spent_usd": 0.8, "tasks": 1}]
 
 
 def test_fallback_stamps_the_served_model():

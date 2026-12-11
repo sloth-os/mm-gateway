@@ -20,6 +20,8 @@ from typing import Any, ClassVar
 
 import httpx
 from volcenginesdkarkruntime import AsyncArk
+from volcenginesdkarkruntime._base_client import make_request_options
+from volcenginesdkarkruntime.types.images import ImagesResponse
 
 from mm_gateway.core.base import ImageProvider, VideoProvider
 from mm_gateway.core.exceptions import ProviderNotConfiguredError, ProviderRequestError, TaskFailedError
@@ -73,6 +75,10 @@ def _seedance_resolution(request: UnifiedVideoRequest) -> str | None:
     return min(_SEEDANCE_TIERS, key=lambda tier: abs(math.log(area / tier[1])))[0]
 
 
+# SDK request options a request's ``extra`` may carry: not fields of the image body
+_REQUEST_OPTIONS = ("extra_headers", "extra_query", "timeout")
+
+
 class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
     name = "volcengine"
     image_models: ClassVar[list[str]] = [
@@ -116,22 +122,32 @@ class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
                                    http_client=_logged_httpx(proxy_url))
 
     async def _generate_image(self, request: UnifiedImageRequest) -> UnifiedImageResponse:
-        kwargs: dict[str, Any] = {"model": request.model, "prompt": request.prompt() or ""}
+        body: dict[str, Any] = {"model": request.model, "prompt": request.prompt() or ""}
         if size := pixel_size(request):
-            kwargs["size"] = size
+            body["size"] = size
         if request.response_format:
-            kwargs["response_format"] = request.response_format
+            body["response_format"] = request.response_format
         # No Seedream since 3.0 (offline) takes seed or guidance_scale: best_effort reports them dropped.
         if request.watermark is not None:
-            kwargs["watermark"] = request.watermark
+            body["watermark"] = request.watermark
         if request.output_format:
-            kwargs["output_format"] = request.output_format
+            body["output_format"] = request.output_format
         if request.input_images():
-            kwargs["image"] = [i.uri() for i in request.input_images()]
-        kwargs.update(request.extra)
+            body["image"] = [i.uri() for i in request.input_images()]
+        extra = dict(request.extra)
+        options = {name: extra.pop(name) for name in _REQUEST_OPTIONS if name in extra}
+        # Fields the SDK has no argument for (background, layer_decomposition_options) travel in extra_body
+        extra_body = extra.pop("extra_body", None) or {}
+        body.update(extra)
+        body.update(extra_body)
+        body.pop("stream", None)  # one image, answered whole
+        # The SDK's images.generate sends every argument it has, the unset ones as null (seed, guidance_scale,
+        # tools, sequential_image_generation, …), fields Seedream 5.x does not document; only what is set is sent.
+        body = {k: v for k, v in body.items() if v is not None}
 
         try:
-            resp = await self._ark.images.generate(**kwargs)
+            resp = await self._ark.post("/images/generations", body=body, cast_to=ImagesResponse,
+                                        options=make_request_options(**options))
         except Exception as exc:
             raise ProviderRequestError(f"volcengine image failed: {exc}", provider="volcengine") from exc
 

@@ -61,6 +61,8 @@ class _Hold:
     amount: float
     priced: bool = True
     task: tuple[str, str, str] | None = None
+    # A video's billing rates at its size: settlement prices the seconds the task reports with them
+    rates: dict[str, float] | None = None
 
 
 @dataclass
@@ -166,7 +168,8 @@ class CostLedger:
     # -- holds, reservations, settlement ------------------------------------- #
 
     def hold(self, key: KeyConfig | None, *, scope: str | None, client_limit: float | None,
-             model: str, modality: str, amount: float | None) -> int | BudgetRejection:
+             model: str, modality: str, amount: float | None,
+             rates: dict[str, float] | None = None) -> int | BudgetRejection:
         """Atomically check and hold ``amount`` (``None`` = unpriced, holds 0)."""
         key_id = key.id if key is not None else "anonymous"
         value = max(0.0, amount or 0.0)
@@ -177,7 +180,7 @@ class CostLedger:
             hold_id = next(self._ids)
             self._holds[hold_id] = _Hold(key_id=key_id, period=self._period(key), scope=scope,
                                          model=model, modality=modality, amount=value,
-                                         priced=amount is not None)
+                                         priced=amount is not None, rates=rates)
             if scope is not None:
                 limit = self.scope_limit(key, client_limit)
                 if limit is not None:
@@ -225,6 +228,13 @@ class CostLedger:
         log.info("ledger_settled", task_id=task_id, backend=backend, modality=modality,
                  model=hold.model, cost=round(amount, 6), source=source, scope=hold.scope)
         return amount
+
+    def rates(self, *, modality: str, backend: str, task_id: str) -> dict[str, float] | None:
+        """The billing rates a task's reservation was made at, or ``None``."""
+        with self._lock:
+            hold_id = self._by_task.get((modality, backend, task_id))
+            hold = self._holds.get(hold_id) if hold_id is not None else None
+            return dict(hold.rates) if hold is not None and hold.rates else None
 
     def reservation(self, *, modality: str, backend: str, task_id: str) -> tuple[float, bool] | None:
         """``(reserved amount, priced)`` of a task's reservation, or ``None``."""

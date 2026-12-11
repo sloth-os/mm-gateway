@@ -30,7 +30,7 @@ from mm_gateway.billing import BudgetRejection, CostLedger
 from mm_gateway.config import KeyConfig, Settings
 from mm_gateway.core.base import AudioProvider, Provider, VoiceCloneProvider
 from mm_gateway.core.exceptions import GatewayError, ProviderTimeoutError, ValidationError
-from mm_gateway.models.pricing import estimate_cost
+from mm_gateway.models.pricing import COST_RATES_KEY, cost_from_usage, estimate_cost, video_rates
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.observability.metrics import STORE as METRICS
 from mm_gateway.observability.selection import STORE as SELECTION_STORE
@@ -127,6 +127,8 @@ class Candidate:
     estimate: float | None
     lifecycle: str
     sort_key: tuple = ()
+    # A video's per-second rates at the request's size, to price what the task reports it made (and read)
+    rates: dict[str, float] | None = None
 
 
 @dataclass
@@ -163,6 +165,7 @@ class _Planner:
         self.profile = router.profile_for(request)
         self.request = request
         self.side = router.longest_side(self.profile)
+        self.pixels = router.output_pixels(self.profile)
         self.budgeted = ledger.applies(key, policy.budget_scope, policy.budget_limit_usd)
         self.allow_unpriced = registry.settings.budget_allow_unpriced
         self.excluded: dict[tuple[str, str], Exclusion] = {}
@@ -174,7 +177,14 @@ class _Planner:
             duration_seconds=self.profile.duration_seconds,
             output_count=self.profile.output_count, longest_side=self.side,
             input_characters=self.profile.prompt_chars, voice_clone=self.profile.wants_voice_clone,
+            input_image_count=self.profile.input_image_count, output_pixels=self.pixels,
         )
+
+    def rates(self, model: str) -> dict[str, float] | None:
+        """A video's billing rates at the request's size (None for other modalities or unpriced models)."""
+        if self.modality != "video":
+            return None
+        return video_rates(self.catalog.price_for(model), self.side)
 
     def audio_candidate_ok(self, backend: str, account: str, prov: Provider, model: str) -> bool:
         if self.modality != "audio":
@@ -278,6 +288,7 @@ class _Planner:
                         provider=prov, account_id=account_id, model=model, backend=name,
                         kind="auto", estimate=est, lifecycle=lifecycle,
                         sort_key=self.order_key(static, est, lifecycle, rate_limited, health, latency),
+                        rates=self.rates(model),
                     ))
         out.sort(key=lambda c: c.sort_key)
         return out
@@ -349,6 +360,7 @@ def plan_route(
                             provider=prov, account_id=account_id, model=real_model, backend=name,
                             kind="pinned", estimate=est, lifecycle=lifecycle,
                             sort_key=(rate_limited, -health, b_order) if policy.fallback != "none" else (),
+                            rates=planner.rates(real_model),
                         ))
                 if policy.fallback != "none":
                     pinned.sort(key=lambda c: c.sort_key)
@@ -457,7 +469,7 @@ async def execute_plan(
     attempts = 0
     for index, cand in enumerate(plan.candidates):
         hold = ledger.hold(key, scope=policy.budget_scope, client_limit=policy.budget_limit_usd,
-                           model=cand.model, modality=plan.modality, amount=cand.estimate)
+                           model=cand.model, modality=plan.modality, amount=cand.estimate, rates=cand.rates)
         if isinstance(hold, BudgetRejection):
             # The budget filled up since planning (concurrent creates): try a cheaper candidate.
             rejection = hold
@@ -512,6 +524,9 @@ async def execute_plan(
             "optimize": policy.optimize,
             "estimated_cost": cand.estimate,
         }
+        if cand.rates:
+            # Private (not in the task resource): what the task's reported seconds cost
+            info[COST_RATES_KEY] = cand.rates
         if policy.budget_scope:
             info["budget"] = ledger.scope_state(key, policy.budget_scope, policy.budget_limit_usd)
         elif ledger.key_limit(key) is not None:
@@ -527,7 +542,11 @@ async def execute_plan(
 
 
 def settlement(ledger: CostLedger, modality: str, backend: str) -> Callable[[Any], None]:
-    """Stage 9: the monitor's terminal callback that settles a task's reservation."""
+    """Stage 9: the monitor's terminal callback that settles a task's reservation.
+
+    The cost is the provider's when it reports one, else what the task reports it made at the rates chosen when it
+    was routed (a video's seconds, and the seconds of input video it read), else the estimate.
+    """
 
     def on_terminal(task: Any) -> None:
         usage = getattr(task, "usage", None)
@@ -539,6 +558,12 @@ def settlement(ledger: CostLedger, modality: str, backend: str) -> Callable[[Any
         if provider_cost is not None:
             ledger.settle(modality=modality, backend=backend, task_id=task.task_id,
                           cost=float(provider_cost), source="provider")
+            return
+        made = cost_from_usage(ledger.rates(modality=modality, backend=backend, task_id=task.task_id),
+                               getattr(usage, "video_duration", None),
+                               getattr(usage, "input_video_duration", None))
+        if made is not None:
+            ledger.settle(modality=modality, backend=backend, task_id=task.task_id, cost=made, source="usage")
             return
         reservation = ledger.reservation(modality=modality, backend=backend, task_id=task.task_id)
         if reservation is None:

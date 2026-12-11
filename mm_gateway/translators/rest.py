@@ -41,6 +41,7 @@ from mm_gateway.schemas.video import UnifiedVideoRequest, UnifiedVideoTask, vide
 from mm_gateway.schemas.video import audio_part as video_audio_part
 from mm_gateway.schemas.video import image_part as video_image_part
 from mm_gateway.schemas.video import text_part as video_text_part
+from mm_gateway.models.pricing import COST_RATES_KEY, cost_from_usage
 from mm_gateway.tasks.store import TaskRecord
 from mm_gateway.schemas.audio import UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceRequest, UnifiedVoiceTask
 
@@ -205,16 +206,26 @@ def _error(task: GenerationTask
 
 
 def _routing(record: TaskRecord) -> RoutingInfo | None:
-    return RoutingInfo.model_validate(record.routing) if record.routing else None
+    if not record.routing:
+        return None
+    # Members starting with "_" are the gateway's own (a video's billing rates), not the client's
+    return RoutingInfo.model_validate({k: v for k, v in record.routing.items() if not k.startswith("_")})
 
 
 def _with_cost(usage: Usage | None, task: GenerationTask,
                record: TaskRecord) -> Usage | None:
-    """Mark a provider-reported cost, or fill in auto mode's estimate for a succeeded task."""
+    """Mark a provider-reported cost, or price what a succeeded task reports it made, or fill in the estimate."""
     if usage is not None and usage.cost is not None:
         return usage.model_copy(update={"cost_source": "provider", "currency": "USD"})
-    estimate = (record.routing or {}).get("estimated_cost")
-    if task.status != "succeeded" or estimate is None:
+    routing = record.routing or {}
+    if task.status != "succeeded":
+        return usage
+    if usage is not None:
+        made = cost_from_usage(routing.get(COST_RATES_KEY), usage.duration_seconds, usage.input_duration_seconds)
+        if made is not None:
+            return usage.model_copy(update={"cost": made, "cost_source": "usage", "currency": "USD"})
+    estimate = routing.get("estimated_cost")
+    if estimate is None:
         return usage
     base = usage or Usage()
     return base.model_copy(update={"cost": estimate, "cost_source": "estimate", "currency": "USD"})

@@ -17,6 +17,9 @@ from typing import Any
 
 from mm_gateway.models.limits import ModelLimits
 
+# The routing record's private member that keeps a video's billing rates (the task resource leaves it out).
+COST_RATES_KEY = "_cost_rates"
+
 # Defaults used when a request leaves the quantity open.
 DEFAULT_VIDEO_SECONDS = 5.0
 DEFAULT_MUSIC_SECONDS = 30.0
@@ -31,12 +34,43 @@ class PriceTier:
 
 
 @dataclass(frozen=True)
+class ImageTier:
+    """A per-image price that applies up to an output's total pixels (width × height)."""
+
+    max_pixels: int
+    per_image: float
+
+
+def _second_tier(tiers: tuple[PriceTier, ...], longest_side: int | None) -> float | None:
+    """The first tier covering ``longest_side`` (the smallest when the size is open), else the last."""
+    if not tiers:
+        return None
+    ordered = sorted(tiers, key=lambda t: t.max_longest_side)
+    if longest_side is None:
+        return ordered[0].per_second
+    for tier in ordered:
+        if longest_side <= tier.max_longest_side:
+            return tier.per_second
+    return ordered[-1].per_second
+
+
+@dataclass(frozen=True)
 class ModelPrice:
-    """One model's list price. Every field is optional; ``None`` = not charged that way."""
+    """One model's list price. Every field is optional; ``None`` = not charged that way.
+
+    Output seconds are priced by ``per_second`` or the size tier of ``per_second_tiers``; seconds of *input*
+    video (an edit's, an extension's or a reference video) by ``per_input_second`` or ``per_input_second_tiers``,
+    whose tiers follow the *output's* size as the providers bill it. Images by ``per_image`` or the pixel tier of
+    ``per_image_tiers``, plus ``per_input_image`` for each image the request sends.
+    """
 
     per_second: float | None = None
     per_second_tiers: tuple[PriceTier, ...] = ()
+    per_input_second: float | None = None
+    per_input_second_tiers: tuple[PriceTier, ...] = ()
     per_image: float | None = None
+    per_image_tiers: tuple[ImageTier, ...] = ()
+    per_input_image: float | None = None
     per_request: float | None = None
     per_character: float | None = None
     per_clone: float | None = None
@@ -47,32 +81,48 @@ class ModelPrice:
     @property
     def priced(self) -> bool:
         return any(v is not None for v in (self.per_second, self.per_image, self.per_request,
-                                           self.per_character, self.per_clone)) \
-            or bool(self.per_second_tiers)
+                                           self.per_character, self.per_clone, self.per_input_second,
+                                           self.per_input_image)) \
+            or bool(self.per_second_tiers or self.per_image_tiers or self.per_input_second_tiers)
 
     def rate_for(self, longest_side: int | None) -> float | None:
         """The per-second rate for an output whose longest side is ``longest_side``."""
         if self.per_second_tiers:
-            tiers = sorted(self.per_second_tiers, key=lambda t: t.max_longest_side)
-            if longest_side is None:
-                return tiers[0].per_second
-            for tier in tiers:
-                if longest_side <= tier.max_longest_side:
-                    return tier.per_second
-            return tiers[-1].per_second
+            return _second_tier(self.per_second_tiers, longest_side)
         return self.per_second
+
+    def input_rate_for(self, longest_side: int | None) -> float | None:
+        """The rate of a second of input video, for an output whose longest side is ``longest_side``."""
+        if self.per_input_second_tiers:
+            return _second_tier(self.per_input_second_tiers, longest_side)
+        return self.per_input_second
+
+    def image_price_for(self, pixels: int | None) -> float | None:
+        """The price of one output image of ``pixels`` (width × height); the smallest tier when the size is open."""
+        if self.per_image_tiers:
+            ordered = sorted(self.per_image_tiers, key=lambda t: t.max_pixels)
+            if pixels is None:
+                return ordered[0].per_image
+            for tier in ordered:
+                if pixels <= tier.max_pixels:
+                    return tier.per_image
+            return ordered[-1].per_image
+        return self.per_image
 
     def to_public_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"currency": self.currency}
-        for key in ("per_second", "per_image", "per_request", "per_character", "per_clone"):
+        for key in ("per_second", "per_input_second", "per_image", "per_input_image", "per_request",
+                    "per_character", "per_clone"):
             value = getattr(self, key)
             if value is not None:
                 out[key] = value
-        if self.per_second_tiers:
-            out["per_second_tiers"] = [
-                {"max_longest_side": t.max_longest_side, "per_second": t.per_second}
-                for t in self.per_second_tiers
-            ]
+        for key in ("per_second_tiers", "per_input_second_tiers"):
+            tiers = getattr(self, key)
+            if tiers:
+                out[key] = [{"max_longest_side": t.max_longest_side, "per_second": t.per_second} for t in tiers]
+        if self.per_image_tiers:
+            out["per_image_tiers"] = [{"max_pixels": t.max_pixels, "per_image": t.per_image}
+                                      for t in self.per_image_tiers]
         if self.as_of:
             out["as_of"] = self.as_of
         return out
@@ -80,7 +130,9 @@ class ModelPrice:
     @classmethod
     def from_mapping(cls, raw: dict[str, Any]) -> "ModelPrice":
         """Build a price from a configuration mapping (validated, USD only)."""
-        allowed = {"per_second", "per_second_tiers", "per_image", "per_request", "per_character", "per_clone", "currency", "as_of"}
+        allowed = {"per_second", "per_second_tiers", "per_input_second", "per_input_second_tiers", "per_image",
+                   "per_image_tiers", "per_input_image", "per_request", "per_character", "per_clone", "currency",
+                   "as_of"}
         unknown = set(raw) - allowed
         if unknown:
             raise ValueError(f"unknown price field(s): {', '.join(sorted(unknown))}")
@@ -97,17 +149,31 @@ class ModelPrice:
                 raise ValueError(f"{name} must not be negative")
             return number
 
-        tiers = []
-        for tier in raw.get("per_second_tiers") or []:
-            side = int(tier["max_longest_side"])
-            rate = float(tier["per_second"])
-            if side <= 0 or rate < 0:
-                raise ValueError("per_second_tiers need a positive max_longest_side and a non-negative per_second")
-            tiers.append(PriceTier(max_longest_side=side, per_second=rate))
+        def second_tiers(name: str) -> tuple[PriceTier, ...]:
+            tiers = []
+            for tier in raw.get(name) or []:
+                side = int(tier["max_longest_side"])
+                rate = float(tier["per_second"])
+                if side <= 0 or rate < 0:
+                    raise ValueError(f"{name} need a positive max_longest_side and a non-negative per_second")
+                tiers.append(PriceTier(max_longest_side=side, per_second=rate))
+            return tuple(tiers)
+
+        image_tiers = []
+        for tier in raw.get("per_image_tiers") or []:
+            pixels = int(tier["max_pixels"])
+            price = float(tier["per_image"])
+            if pixels <= 0 or price < 0:
+                raise ValueError("per_image_tiers need a positive max_pixels and a non-negative per_image")
+            image_tiers.append(ImageTier(max_pixels=pixels, per_image=price))
         return cls(
             per_second=amount("per_second"),
-            per_second_tiers=tuple(tiers),
+            per_second_tiers=second_tiers("per_second_tiers"),
+            per_input_second=amount("per_input_second"),
+            per_input_second_tiers=second_tiers("per_input_second_tiers"),
             per_image=amount("per_image"),
+            per_image_tiers=tuple(image_tiers),
+            per_input_image=amount("per_input_image"),
             per_request=amount("per_request"),
             per_character=amount("per_character"),
             per_clone=amount("per_clone"),
@@ -116,6 +182,13 @@ class ModelPrice:
 
 
 _GEMINI_PRICING = ("https://ai.google.dev/gemini-api/docs/pricing",)
+_MODELARK_PRICING = ("https://docs.byteplus.com/en/docs/modelark/model-pricing",)
+_MODEL_STUDIO_PRICING = ("https://www.alibabacloud.com/help/en/model-studio/model-pricing",)
+
+
+def _resolution_tiers(p480: float, p720: float, p1080: float) -> tuple[PriceTier, ...]:
+    """Per-second tiers of a 480P/720P/1080P price list, by the output's longest side."""
+    return (PriceTier(854, p480), PriceTier(1280, p720), PriceTier(1920, p1080))
 
 _PRICES: dict[str, ModelPrice] = {
     # Veo 3.1 (Gemini API): per second of generated video, audio included.
@@ -139,7 +212,42 @@ _PRICES: dict[str, ModelPrice] = {
     "lyria-3.5": ModelPrice(per_request=0.08, as_of="2026-10-29", source_urls=_GEMINI_PRICING),
     "lyria-3-pro-preview": ModelPrice(per_request=0.08, as_of="2026-10-29", source_urls=_GEMINI_PRICING),
     "lyria-3-clip-preview": ModelPrice(per_request=0.04, as_of="2026-10-29", source_urls=_GEMINI_PRICING),
+    # Seedream on ModelArk (BytePlus's dola-seedream-* ids for the same model versions): each input image, and each
+    # output image by its total pixels (P ≤ 1536² × 1.05², ≤ 2048² × 1.05², ≤ 2880²).
+    "doubao-seedream-5-5-261028": ModelPrice(
+        per_input_image=0.008,
+        per_image_tiers=(ImageTier(2_601_123, 0.020), ImageTier(4_624_220, 0.035), ImageTier(8_294_400, 0.079)),
+        as_of="2026-12-11", source_urls=_MODELARK_PRICING,
+    ),
+    "doubao-seedream-5-0-flash-260915": ModelPrice(
+        per_image=0.018, as_of="2026-12-11", source_urls=_MODELARK_PRICING,
+    ),
+    # HappyWan and Wan 3.0 on Model Studio (International, Singapore): seconds of output video and of input video
+    # (an edit's or extension's source, a reference video), both priced by the output's resolution. 480P is the
+    # longest side the router gives a 480P request (853) or a 16:9 480P size (848, 832).
+    "happywan": ModelPrice(
+        per_second_tiers=_resolution_tiers(0.05, 0.10, 0.20),
+        per_input_second_tiers=_resolution_tiers(0.05, 0.10, 0.20),
+        as_of="2026-12-11", source_urls=_MODEL_STUDIO_PRICING,
+    ),
+    "happywan-prime": ModelPrice(
+        per_second_tiers=_resolution_tiers(0.068, 0.14, 0.28),
+        per_input_second_tiers=_resolution_tiers(0.0408, 0.084, 0.168),
+        as_of="2026-12-11", source_urls=_MODEL_STUDIO_PRICING,
+    ),
+    "wan3.0-video": ModelPrice(
+        per_second_tiers=_resolution_tiers(0.05, 0.10, 0.20),
+        per_input_second_tiers=_resolution_tiers(0.05, 0.10, 0.20),
+        as_of="2026-12-11", source_urls=_MODEL_STUDIO_PRICING,
+    ),
+    "wan3.0-video-prime": ModelPrice(
+        per_second_tiers=_resolution_tiers(0.068, 0.14, 0.28),
+        per_input_second_tiers=_resolution_tiers(0.068, 0.14, 0.28),
+        as_of="2026-12-11", source_urls=_MODEL_STUDIO_PRICING,
+    ),
 }
+# The ctaigw aggregator's name for Seedream 5.5 (models/limits.py has the same alias).
+_PRICES["doubao-seedream-5.5"] = _PRICES["doubao-seedream-5-5-261028"]
 
 
 def builtin_prices() -> dict[str, ModelPrice]:
@@ -157,14 +265,17 @@ def estimate_cost(
     longest_side: int | None = None,
     input_characters: int | None = None,
     voice_clone: bool = False,
+    input_image_count: int = 0,
+    output_pixels: int | None = None,
+    input_video_seconds: float | None = None,
 ) -> float | None:
     """USD estimate of one task, or ``None`` when the model is unpriced.
 
-    image: outputs × ``per_image``; video: seconds × the size tier's rate (the
-    model's minimum duration, else 5 s, when the request leaves it open); music:
-    seconds × ``per_second`` (30 s by default); audio: characters ×
-    ``per_character``. ``per_request`` is added to generation. Voice cloning
-    instead requires its own complete ``per_clone`` price.
+    image: input images × ``per_input_image`` + outputs × the pixel tier's (else ``per_image``) price; video:
+    seconds × the size tier's rate (the model's minimum duration, else 5 s, when the request leaves it open) plus
+    known seconds of input video × the input rate; music: seconds × ``per_second`` (30 s by default); audio:
+    characters × ``per_character``. ``per_request`` is added to generation. Voice cloning instead requires its own
+    complete ``per_clone`` price.
     """
     if price is None or not price.priced:
         return None
@@ -182,8 +293,11 @@ def estimate_cost(
             total += price.per_character * input_characters
         return round(total, 6)
     if modality == "image":
-        if price.per_image is not None:
-            total += price.per_image * max(1, output_count or 1)
+        if price.per_input_image is not None:
+            total += price.per_input_image * max(0, input_image_count)
+        unit = price.image_price_for(output_pixels)
+        if unit is not None:
+            total += unit * max(1, output_count or 1)
     elif modality == "video":
         seconds = duration_seconds or limits.min_duration_seconds or DEFAULT_VIDEO_SECONDS
         # What best_effort.py will send: a duration outside the model's range is moved into it
@@ -194,6 +308,9 @@ def estimate_cost(
         rate = price.rate_for(longest_side)
         if rate is not None:
             total += rate * seconds * max(1, output_count or 1)
+        input_rate = price.input_rate_for(longest_side)
+        if input_rate is not None and input_video_seconds:
+            total += input_rate * input_video_seconds
     else:
         seconds = duration_seconds or DEFAULT_MUSIC_SECONDS
         if price.per_second is not None:
@@ -201,11 +318,48 @@ def estimate_cost(
     return round(total, 6)
 
 
+def video_rates(price: ModelPrice | None, longest_side: int | None) -> dict[str, float] | None:
+    """The rates a video task of this size is billed at, kept with its routing to price what it reports it made.
+
+    ``None`` for an unpriced model or one without a per-second rate (its estimate stays its cost).
+    """
+    if price is None or not price.priced:
+        return None
+    rate = price.rate_for(longest_side)
+    if rate is None:
+        return None
+    rates = {"per_second": rate}
+    input_rate = price.input_rate_for(longest_side)
+    if input_rate is not None:
+        rates["per_input_second"] = input_rate
+    if price.per_request is not None:
+        rates["per_request"] = price.per_request
+    return rates
+
+
+def cost_from_usage(rates: dict[str, Any] | None, seconds: float | None,
+                    input_seconds: float | None) -> float | None:
+    """A succeeded video task's cost from the seconds it reports: made × output rate + read × input rate.
+
+    ``None`` without rates or without the seconds made (the estimate then stands).
+    """
+    if not rates or seconds is None or rates.get("per_second") is None:
+        return None
+    total = float(rates.get("per_request") or 0.0) + float(rates["per_second"]) * max(0.0, float(seconds))
+    if input_seconds and rates.get("per_input_second") is not None:
+        total += float(rates["per_input_second"]) * max(0.0, float(input_seconds))
+    return round(total, 6)
+
+
 __all__ = [
+    "COST_RATES_KEY",
     "DEFAULT_MUSIC_SECONDS",
     "DEFAULT_VIDEO_SECONDS",
+    "ImageTier",
     "ModelPrice",
     "PriceTier",
     "builtin_prices",
+    "cost_from_usage",
     "estimate_cost",
+    "video_rates",
 ]

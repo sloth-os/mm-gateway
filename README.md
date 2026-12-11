@@ -429,8 +429,10 @@ the output schema are modality-specific.
 }
 ```
 
-`usage.cost` is the provider-reported cost when the provider returns one, else
-the gateway's estimate from its price catalogue (`cost_source` says which).
+`usage.cost` is the provider-reported cost when the provider returns one, else,
+for a video, the seconds it reports made and read at its model's list price,
+else the gateway's estimate from its price catalogue (`cost_source`: `provider`,
+`usage` or `estimate`).
 `routing` reports how auto mode served the task: the requested model, whether a
 fallback happened and why, the number of attempts, the estimate, and the budget
 scope's state.

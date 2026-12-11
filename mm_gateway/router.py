@@ -19,6 +19,8 @@ the choice is deterministic and operator-controllable via key defaults/tags.
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -357,6 +359,21 @@ def longest_side(profile: RequestProfile) -> int | None:
             short = int(digits)
             return round(short * 16 / 9)
     return side
+
+
+def output_pixels(profile: RequestProfile) -> int | None:
+    """The requested image's width × height (for pixel-tiered prices); a ``2K``-style size as its square."""
+    if profile.width and profile.height:
+        return profile.width * profile.height
+    if profile.size:
+        w, h = _parse_size(profile.size)
+        if w and h:
+            return w * h
+        tier = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*k\s*", profile.size.lower())
+        if tier:
+            side = round(float(tier.group(1)) * 1024)
+            return side * side
+    return None
 
 
 def _longest_side(width: int | None, height: int | None, size: str | None) -> int | None:

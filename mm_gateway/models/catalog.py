@@ -3,7 +3,9 @@
 ``catalog.models.<id>`` in the configuration can retire or deprecate a model,
 name its replacement, declare native audio, adjust a few routing limits, and
 set its price — without waiting for a gateway release
-(docs/design/auto-mode.md#configuration). The registry owns one ``Catalog``;
+(docs/design/auto-mode.md#configuration). ``same_as`` gives a name (an
+aggregator's, say) the limits and price of a built-in entry, the name's own
+fields and price on top. The registry owns one ``Catalog``;
 the router, the estimate endpoint and the ledger all read through it, so they
 agree on every model's limits, lifecycle and price.
 """
@@ -16,7 +18,7 @@ from datetime import date
 from typing import Any
 
 from mm_gateway.core.exceptions import ConfigError
-from mm_gateway.models.limits import Lifecycle, ModelLimits, builtin_limits, limits_for, utc_today
+from mm_gateway.models.limits import Lifecycle, ModelLimits, builtin_limits, is_catalogued, limits_for, utc_today
 from mm_gateway.models.pricing import ModelPrice, builtin_prices
 
 # ModelLimits fields an operator may override (routing-relevant, documented values only).
@@ -38,6 +40,7 @@ class ModelOverride:
     modality: str | None
     fields: dict[str, Any]
     price: ModelPrice | None
+    same_as: str | None = None
 
 
 def parse_overrides(raw: dict[str, Any] | None) -> dict[str, ModelOverride]:
@@ -50,6 +53,13 @@ def parse_overrides(raw: dict[str, Any] | None) -> dict[str, ModelOverride]:
         modality = spec.pop("modality", None)
         if modality is not None and modality not in ("image", "video", "music", "audio"):
             raise ConfigError(f"catalog.models.{model}.modality must be image, video, music or audio")
+        same_as = spec.pop("same_as", None)
+        if same_as is not None:
+            same_as = str(same_as)
+            if same_as == str(model) or not is_catalogued(same_as):
+                raise ConfigError(
+                    f"catalog.models.{model}.same_as must name another model of the built-in catalogue"
+                )
         price_raw = spec.pop("price", None)
         unknown = set(spec) - _OVERRIDABLE
         if unknown:
@@ -65,7 +75,7 @@ def parse_overrides(raw: dict[str, Any] | None) -> dict[str, ModelOverride]:
             price = ModelPrice.from_mapping(price_raw) if price_raw is not None else None
         except (ValueError, KeyError, TypeError) as exc:
             raise ConfigError(f"catalog.models.{model}.price: {exc}") from exc
-        out[str(model)] = ModelOverride(modality=modality, fields=spec, price=price)
+        out[str(model)] = ModelOverride(modality=modality, fields=spec, price=price, same_as=same_as)
     return out
 
 
@@ -86,18 +96,26 @@ class Catalog:
     def today(self) -> date:
         return self._today()
 
+    def _override(self, model: str, modality: str | None = None) -> ModelOverride | None:
+        override = self._overrides.get(model)
+        if override is None or (modality and override.modality and override.modality != modality):
+            return None
+        return override
+
     def limits_for(self, model: str, modality: str) -> ModelLimits:
         """Built-in limits (or the permissive default) with the operator's overrides applied."""
-        base = limits_for(model, modality)
-        override = self._overrides.get(model)
-        if override is None or (override.modality and override.modality != modality):
+        override = self._override(model, modality)
+        base = limits_for(override.same_as if override and override.same_as else model, modality)
+        if override is None or not override.fields:
             return base
-        return dataclasses.replace(base, **override.fields) if override.fields else base
+        return dataclasses.replace(base, **override.fields)
 
     def price_for(self, model: str) -> ModelPrice | None:
         override = self._overrides.get(model)
         if override is not None and override.price is not None:
             return override.price
+        if override is not None and override.same_as:
+            return self._prices.get(override.same_as)
         return self._prices.get(model)
 
     def lifecycle(self, model: str, modality: str) -> Lifecycle:

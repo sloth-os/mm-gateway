@@ -52,11 +52,14 @@ class FakeTasks:
 class FakeArk:
     def __init__(self) -> None:
         self.content_generation = SimpleNamespace(tasks=FakeTasks())
-        self.images = SimpleNamespace(generate=self._img_generate)
         self.image_calls: list[dict[str, Any]] = []
+        self.image_options: list[Any] = []
 
-    async def _img_generate(self, **kwargs: Any) -> Any:
-        self.image_calls.append(kwargs)
+    async def post(self, path: str, *, body: dict[str, Any], cast_to: Any, options: Any = None) -> Any:
+        # The image body is posted as is (images.generate would add every unset argument as null)
+        assert path == "/images/generations"
+        self.image_calls.append(body)
+        self.image_options.append(options)
         return SimpleNamespace(
             data=[SimpleNamespace(url="https://ark.test/img.png", b64_json=None)],
             usage=SimpleNamespace(total_tokens=12),
@@ -88,9 +91,8 @@ def test_split_sync_async_base_urls(monkeypatch: pytest.MonkeyPatch) -> None:
         def __init__(self, **kwargs: Any) -> None:
             captured.append(kwargs)
             self.content_generation = SimpleNamespace(tasks=FakeTasks())
-            self.images = SimpleNamespace(generate=self._img)
 
-        async def _img(self, **kwargs: Any) -> Any:
+        async def post(self, *args: Any, **kwargs: Any) -> Any:
             return SimpleNamespace(data=[], usage=None, created_at=0)
 
     monkeypatch.setattr(volc_mod, "AsyncArk", CapturingArk)
@@ -144,10 +146,14 @@ def test_image_generate_maps_params_and_response(provider: VolcengineProvider) -
     assert kw["watermark"] is True
     # Seedream 3.0's seed and guidance_scale: no Seedream on Ark takes them now
     assert "seed" not in kw and "guidance_scale" not in kw
+    # Only what is set: no null for a field the model does not document
+    assert set(kw) == {"model", "prompt", "size", "watermark"}
+    assert all(value is not None for value in kw.values())
 
 
 def test_image_extra_reaches_ark_including_extra_body(provider: VolcengineProvider) -> None:
-    # Ark parameters the SDK has no argument for (background, layer_decomposition_options) go in extra_body
+    # Ark parameters the SDK has no argument for (background, layer_decomposition_options) go in extra_body,
+    # which reaches Ark as fields of the body, as the SDK merges it
     req = UnifiedImageRequest(
         model="doubao-seedream-5-5-261028", content=[image_text_part("a sticker of a cat")],
         extra={"output_format": "png", "extra_body": {"background": "transparent"}},
@@ -155,7 +161,23 @@ def test_image_extra_reaches_ark_including_extra_body(provider: VolcengineProvid
     task = asyncio.run(provider.create_image_task(req))
     asyncio.run(provider.get_image_task(task.task_id))
     kw = provider._ark.image_calls[0]
-    assert kw["output_format"] == "png" and kw["extra_body"] == {"background": "transparent"}
+    assert kw["output_format"] == "png" and kw["background"] == "transparent"
+    assert "extra_body" not in kw
+
+
+def test_image_body_never_carries_nulls_or_request_options(provider: VolcengineProvider) -> None:
+    req = UnifiedImageRequest(
+        model="doubao-seedream-5.5", content=[image_text_part("a cat"), image_image_part(data="AAAA")],
+        size="1280x720", watermark=False,
+        extra={"sequential_image_generation": None, "tools": None, "extra_body": {"background": None},
+               "extra_headers": {"X-Trace": "1"}, "stream": True},
+    )
+    task = asyncio.run(provider.create_image_task(req))
+    asyncio.run(provider.get_image_task(task.task_id))
+    kw = provider._ark.image_calls[0]
+    assert kw == {"model": "doubao-seedream-5.5", "prompt": "a cat", "size": "1280x720", "watermark": False,
+                  "image": ["data:image/png;base64,AAAA"]}
+    assert provider._ark.image_options[0]["headers"] == {"X-Trace": "1"}
 
 
 def test_image_forwards_url_and_inline_references(provider: VolcengineProvider) -> None:
@@ -179,9 +201,9 @@ def test_image_forwards_url_and_inline_references(provider: VolcengineProvider) 
 
 
 def test_image_propagates_sdk_error(provider: VolcengineProvider) -> None:
-    async def boom(**kw: Any) -> Any:
+    async def boom(*args: Any, **kw: Any) -> Any:
         raise RuntimeError("upstream down")
-    provider._ark.images.generate = boom
+    provider._ark.post = boom
     task = asyncio.run(provider.create_image_task(UnifiedImageRequest(model="m", content=[image_text_part("x")])))
     with pytest.raises(ProviderRequestError):
         asyncio.run(provider.get_image_task(task.task_id))
