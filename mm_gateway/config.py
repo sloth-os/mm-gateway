@@ -856,7 +856,7 @@ class Settings:
                 base_url=base_url, tags=[], extra=extra,
                 credentials=creds,
             ))
-        for speech_type in ("openai", "elevenlabs", "minimax", "azure"):
+        for speech_type in ("openai", "elevenlabs", "minimax", "azure", "google", "dashscope"):
             prefix = speech_type.upper()
 
             def audio_env(name: str, prefix: str = prefix) -> str | None:

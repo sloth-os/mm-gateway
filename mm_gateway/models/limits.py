@@ -1385,6 +1385,54 @@ for _model in ("speech-2.8-hd", "speech-2.8-turbo"):
     _LIMITS[f"minimax-{_model}"] = replace(_minimax_speech, notes=f"The ctaigw aggregator's name for {_model}. "
                                                                    + _minimax_speech.notes)
 
+# Gemini 3.8 TTS (Gemini API, September 2026): Interactions API speech, voice design through the Voices API. Input is
+# limited by tokens (8,192), not characters; pace and style come from instructions (speech_metadata.style).
+_gemini_tts = ModelLimits(
+    modality="audio", input_modalities=(_TEXT,), max_prompt_tokens=8192,
+    supports_voice_cloning=False, supports_voice_design=True, supports_instructions=True,
+    supported_file_formats=("wav", "pcm"), supported_sample_rates=(8000, 16000, 24000),
+    source_urls=("https://ai.google.dev/gemini-api/docs/speech-generation",
+                 "https://ai.google.dev/gemini-api/docs/voice-design",
+                 "https://aistudio.google.com/api-reference/voices/create-voice"),
+    notes="24 kHz mono 16-bit WAV (or raw PCM) inline; 30 prebuilt voices plus designed voice_ ids, which work with "
+          "both 3.8 TTS models. A design takes a description (and optionally a BCP-47 language) and returns a WAV "
+          "sample; stored voices expire after a year without use, 200 per project.",
+)
+_LIMITS["gemini-3.8-flash-tts"] = replace(_gemini_tts, notes="130 languages; maximum fidelity and acting. "
+                                                             + _gemini_tts.notes)
+_LIMITS["gemini-3.8-flash-lite-tts"] = replace(_gemini_tts, notes="101 languages; faster and cheaper. "
+                                                                  + _gemini_tts.notes)
+
+
+# Model Studio non-real-time speech (Qwen-Audio-TTS, CosyVoice), checked 2026-12-14: one HTTP call returns a 24-hour
+# URL of the audio. A designed voice is bound to the model it was designed for (target_model) and speaks only there.
+_MODEL_STUDIO_SPEECH_DOCS = ("https://help.aliyun.com/en/model-studio/qwen-audio-tts-http-api",
+                             "https://help.aliyun.com/en/model-studio/voice-design-api-references",
+                             "https://help.aliyun.com/en/model-studio/tts-model")
+_dashscope_speech = ModelLimits(
+    modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=False, supports_voice_design=True,
+    supports_instructions=True, min_speed=0.5, max_speed=2,
+    supported_file_formats=("mp3", "wav", "pcm", "opus"),
+    supported_sample_rates=(8000, 12000, 16000, 22050, 24000, 44100, 48000),
+    source_urls=_MODEL_STUDIO_SPEECH_DOCS,
+    notes="Voice design takes a description of up to 500 characters and 15-200 characters of preview text (Chinese "
+          "or English) and makes a Chinese or English voice bound to this model; 1,000 cloned and designed voices "
+          "an account. Opus takes 8/12/16/24/48 kHz and a 6-510 kbps bitrate.",
+)
+for _model, _note in (
+    ("qwen-audio-3.1-tts-plus", "Qwen-Audio-TTS 3.1, quality tier (Beijing, Singapore). "),
+    ("qwen-audio-3.1-tts-flash", "Qwen-Audio-TTS 3.1, low-latency tier, the widest language list (Beijing, "
+                                 "Singapore, EU). "),
+    ("qwen-audio-3.0-tts-plus", "Qwen-Audio-TTS 3.0 (Beijing, Singapore); its own system voices. "),
+    ("qwen-audio-3.0-tts-flash", "Qwen-Audio-TTS 3.0 (Beijing, Singapore); its own system voices. "),
+    ("cosyvoice-v3.5-plus", "CosyVoice 3.5 (Beijing): no system voices, only cloned or designed ones. "),
+    ("cosyvoice-v3.5-flash", "CosyVoice 3.5 (Beijing): no system voices, only cloned or designed ones. "),
+    ("cosyvoice-v3-plus", "CosyVoice 3 (Beijing, Singapore); instructions up to 100 characters. "),
+    ("cosyvoice-v3-flash", "CosyVoice 3 (Beijing, Singapore); instructions up to 100 characters. "),
+):
+    _LIMITS[_model] = replace(_dashscope_speech, notes=_note + _dashscope_speech.notes)
+
+
 def limits_for(model: str, modality: str) -> ModelLimits:
     """Return the limits catalogue entry for ``model``.
 

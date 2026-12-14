@@ -1,6 +1,6 @@
 # mm-gateway
 
-`mm-gateway` is a Python 3.11+ gateway for image, video, music, speech synthesis, and voice cloning.
+`mm-gateway` is a Python 3.11+ gateway for image, video, music, speech synthesis, voice cloning, and voice design.
 Each output modality has its own REST API, while all clients use the same
 provider-neutral request and task conventions.
 
@@ -52,10 +52,12 @@ Use `docker compose logs -f` to follow logs and `docker compose down` to stop.
 | `POST` | `/v1/audio` | Create a speech synthesis task |
 | `GET` | `/v1/audio/{audio_id}` | Retrieve a speech task |
 | `POST` | `/v1/voices` | Create a reusable voice clone |
-| `GET` | `/v1/voices` | List voice presets and owned clones |
-| `GET` | `/v1/voices/{voice_id}` | Retrieve a voice or clone task |
+| `POST` | `/v1/voices/designs` | Design a reusable voice from a description |
+| `GET` | `/v1/voices` | List voice presets and owned voices |
+| `GET` | `/v1/voices/{voice_id}` | Retrieve a voice, or its clone or design task |
 | `POST` | `/v1/audio/estimate` | Estimate speech cost and routing |
 | `POST` | `/v1/voices/estimate` | Estimate cloning cost and routing |
+| `POST` | `/v1/voices/designs/estimate` | Estimate voice design cost and routing |
 | `GET` | `/v1/models?modality=image\|video\|music\|audio` | List usable models |
 | `GET` | `/v1/models/limits?modality=image\|video\|music\|audio` | List usable models with documented input/output limits |
 | `POST` | `/v1/images/estimate` | Estimate the cost and routing of an image request without creating a task |
@@ -320,11 +322,12 @@ reference-audio strength, inference steps, section-duration adherence, and
 provenance signing. Adapters map these concepts only where the selected backend
 supports them.
 
-### Speech and voice cloning
+### Speech, voice cloning and voice design
 
 `POST /v1/audio` synthesizes the text parts in order. Omit `model` to route
-by the speech limits. OpenAI, ElevenLabs, MiniMax and Azure speech adapters are
-available; the existing music endpoints keep their music-generation semantics.
+by the speech limits. OpenAI, ElevenLabs, MiniMax, Azure, Google (Gemini 3.8 TTS)
+and DashScope (Qwen-Audio-TTS, CosyVoice) speech adapters are available; the
+existing music endpoints keep their music-generation semantics.
 
 ```json
 {
@@ -397,11 +400,51 @@ through this clone operation. The caller's `granted: true` attestation is
 required for every provider. Provider sample duration, format and account
 requirements are documented in [the audio design and research](docs/design/audio.md).
 
+MiniMax cloning also takes a short `prompt` clip of the same speaker with its
+`transcript` (it steers similarity), a `transcript` on the sample (checked by
+ASR), `parameters.preview_text` (read once by the clone and returned as its
+`preview`), `normalize_volume` and `language`:
+
+```json
+{
+  "input": [
+    {"type": "audio", "uri": "https://assets.example/speaker.wav", "transcript": "This is my voice."},
+    {"type": "audio", "uri": "https://assets.example/short.wav", "role": "prompt", "transcript": "Hello there."}
+  ],
+  "parameters": {"name": "Narrator", "preview_text": "A short preview line.", "normalize_volume": true},
+  "consent": {"granted": true}
+}
+```
+
+Design a voice from a description with `POST /v1/voices/designs`; no recording
+or consent is involved:
+
+```json
+{
+  "model": "speech-2.8-hd",
+  "input": [{"type": "text", "text": "A calm, warm narrator in her forties with a light British accent."}],
+  "parameters": {"name": "Narrator", "preview_text": "Welcome back. Tonight we follow the river north."}
+}
+```
+
+The finished voice (`kind: "designed"`) carries a `preview` of itself and is
+used like a clone, through its `voice_...` id. MiniMax, ElevenLabs, Gemini 3.8
+TTS and DashScope (Qwen-Audio-TTS, CosyVoice) design voices; OpenAI's
+prompt-to-voice works only with GPT-Live and Azure has none, so they never
+receive a design. `preview_text` is required by MiniMax (up to 500 characters)
+and DashScope (15–200), optional for ElevenLabs (100–1,000, else it writes its
+own) and refused by Gemini, which writes its own. A DashScope voice speaks only
+through the model it was designed for. Environment-only deployments can give
+voice design its own endpoint, key and (an aggregator's) model name with
+`<PROVIDER>_VOICE_DESIGN_API_KEY`, `_BASE_URL` and `_MODEL`; `<PROVIDER>_TTS_*`
+is a synonym of `<PROVIDER>_AUDIO_*`.
+
 Both creates support `Idempotency-Key`, cached non-blocking reads, and ETags.
 Audio and clone resources share the configured process-local task store and
 monitor; they do not survive a gateway restart with the default implementation.
 Speech estimates use configured `price.per_character` and/or `per_request`;
-cloning uses `price.per_clone`. Unknown prices remain unknown, and budget or
+cloning uses `price.per_clone` and design `price.per_design`. MiniMax's official
+prices are built in. Unknown prices remain unknown, and budget or
 cost-capped requests exclude unpriced operations unless the configured unpriced
 budget policy permits them. See [the audio design](docs/design/audio.md)
 for configuration and provider mappings.
@@ -555,10 +598,10 @@ use the same underlying generation service. Health and metrics are open.
 
 ## MCP
 
-Set `mcp.enabled: true` to expose the same contract through fifteen MCP tools:
+Set `mcp.enabled: true` to expose the same contract through sixteen MCP tools:
 `list_models`, `list_model_limits`, `create_image`, `get_image`, `create_video`,
 `get_video`, `create_music`, `get_music`, `create_audio`, `get_audio`,
-`create_voice`, `get_voice`, `list_voices`, `estimate_cost`, and `get_usage`. `model` is optional on the create
+`create_voice`, `design_voice`, `get_voice`, `list_voices`, `estimate_cost`, and `get_usage`. `model` is optional on the create
 tools; omit it (or pass `auto`) to auto-route to a fitting backend.
 
 Create tools take `model`, typed `input`, a modality-specific `parameters`

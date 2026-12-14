@@ -237,6 +237,7 @@ a reseller's price, a self-hosted model's cost).
 | `per_request` | generation | flat price per task (for example per song) |
 | `per_character` | speech | price per input text character |
 | `per_clone` | voice cloning | complete flat price for creating a voice |
+| `per_design` | voice design | complete flat price for designing a voice from a description |
 
 Estimate of one task:
 
@@ -247,17 +248,19 @@ Estimate of one task:
 | music | `duration_seconds` (default 30 s) × `per_second` + `per_request` |
 | audio (speech) | input text characters × `per_character` + `per_request` |
 | audio (cloning) | `per_clone` |
+| audio (design) | `per_design` |
 
 Built in are the official list prices of Google's Veo, Gemini image and Lyria models, Seedream 5.5 (and the
-ctaigw aggregator's `doubao-seedream-5.5`) and 5.0 Flash, and Model Studio's HappyWan and Wan 3.0 (International)
-([providers](../providers/reference.md)).
+ctaigw aggregator's `doubao-seedream-5.5`) and 5.0 Flash, Model Studio's HappyWan and Wan 3.0 (International), and
+MiniMax speech (speech-2.8/2.6/02 by characters, $1.5 a clone, $3 a designed voice; also under the ctaigw
+aggregator's `minimax-speech-2.8-hd`/`-turbo`) ([providers](../providers/reference.md)).
 
 A model with none of these fields is **unpriced**: its estimate is `null`.
 Speech also remains unpriced when only a duration price is known; cloning
-requires its own `per_clone` rate. See [speech configuration](audio.md).
+requires its own `per_clone` rate and design its own `per_design`. See [speech configuration](audio.md).
 
 `POST /v1/images/estimate`, `POST /v1/videos/estimate`, `POST /v1/music/estimate`,
-`POST /v1/audio/estimate` and `POST /v1/voices/estimate` take the same body as
+`POST /v1/audio/estimate`, `POST /v1/voices/estimate` and `POST /v1/voices/designs/estimate` take the same body as
 the create call and run stages 1–7 without creating a task:
 
 ```json

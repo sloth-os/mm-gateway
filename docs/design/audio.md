@@ -1,9 +1,10 @@
-# Provider-neutral speech and voice cloning
+# Provider-neutral speech, voice cloning and voice design
 
-Research checked against official documentation on 2026-10-03. Speech is the
-`audio` output modality. Music continues to use `/v1/music`. Voice cloning
-creates reusable speaker identities through `/v1/voices`; a clone's selected
-audio model identifies its hosting speech service.
+Research checked against official documentation on 2026-10-03; MiniMax speech and cloning, and every provider's
+voice design, re-checked on 2026-12-14. Speech is the `audio` output modality. Music continues to use `/v1/music`.
+Voice cloning creates reusable speaker identities from recordings through `/v1/voices`, and voice design creates
+them from a description through `/v1/voices/designs`; a voice's selected audio model identifies its hosting
+speech service.
 
 ## Provider research and mappings
 
@@ -11,8 +12,10 @@ audio model identifies its hosting speech service.
 |---|---|---|---|
 | OpenAI | `POST /v1/audio/speech`; binary audio | Upload a consent recording to `/v1/audio/voice_consents`, then submit `audio_sample` and its consent id to `/v1/audio/voices` | 4,096 text characters; speed 0.25–4; MP3, Opus, AAC, FLAC, WAV, PCM. Separate instructions on GPT speech models. PCM is fixed 24 kHz mono S16LE. Every speech model is deprecated (2026-10-01) and shuts down on 2027-01-06. |
 | ElevenLabs | `POST /v1/text-to-speech/{voice_id}`; binary audio | Multipart `/v1/voices/add`, with one or more `files`, returns a voice id and verification flag | v4 and Multilingual v2: 10,000 characters; Flash/Turbo v2.5: 40,000; v3: 5,000. Speed 0.7–1.2 (v4 and v4 Turbo have no speed setting); language and seed where supported. Encoding combines codec, sample rate and bitrate. |
-| MiniMax | `POST /v1/t2a_v2`; completed hex audio or a temporary URL | Upload a file with purpose `voice_clone`, then call `/v1/voice_clone` using the uploaded file id and a gateway-generated native voice id | Under 10,000 characters; speed 0.5–2; MP3, PCM, FLAC, WAV, Opus. Rates 8/16/22.05/24/32/44.1 kHz; MP3 bitrates 32/64/128/256 kbps. |
+| MiniMax | `POST /v1/t2a_v2`; completed hex audio or a temporary URL | Upload a file with purpose `voice_clone` (and a prompt clip with purpose `prompt_audio`), then call `/v1/voice_clone` using the uploaded file ids and a gateway-generated native voice id | Under 10,000 characters; speed 0.5–2; MP3, PCM, FLAC, WAV, Opus. Rates 8/16/22.05/24/32/44.1 kHz; MP3 bitrates 32/64/128/256 kbps. |
 | Azure | Official Speech SDK `SpeechSynthesizer.speak_text_async` / `speak_ssml_async`; in-memory `audio_data` | Not exposed by this adapter | 64 KiB escaped UTF-8 synthesis message; speed 0.5–2; MP3, WAV, mono S16LE PCM, Ogg Opus. Locale control via SSML on compatible multilingual voices. |
+| Google (Gemini 3.8 TTS) | `POST /v1beta/interactions`; inline WAV (or raw PCM) | Not exposed (voice design only) | 8,192 input tokens; WAV or PCM at 8/16/24 kHz; instructions become the turn's `speech_metadata.style`; `language` goes in `speech_config`. No speed or seed. |
+| DashScope (Qwen-Audio-TTS, CosyVoice) | `POST /api/v1/services/audio/tts/SpeechSynthesizer`; a 24-hour URL, downloaded for inline delivery | Not exposed (voice design only) | Speed 0.5–2; MP3, WAV, PCM, Opus; 8–48 kHz (Opus: 8/12/16/24/48 kHz, 6–510 kbps); seed 0–65535; one language hint; instructions. |
 
 OpenAI custom voices require approved account access, a matching speaker sample
 and consent recording, samples no longer than 30 seconds, and uploads no larger
@@ -51,11 +54,26 @@ Stability and Similarity settings, so their catalogue entries accept speed 1.0
 only ([Eleven v4](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/eleven-v4)).
 
 MiniMax accepts one MP3/M4A/WAV cloning sample, 10–300 seconds long, at most
-20 MB. Unused clones expire after seven days. Voice creation fees are incurred
-on the first speech use; operator prices should account for that fee. Audio
-URLs expire after 24 hours. A non-streaming incomplete response has no usable
-provider job id and is treated as failure, never as permission to submit the
-same synthesis again. See [speech](https://platform.minimax.io/docs/api-reference/speech-t2a-http),
+20 MB. Since its 2026 clone API the request can also carry a prompt clip of the
+same speaker, under 8 seconds, with its transcript (`clone_prompt`, a sample with
+`role: "prompt"` here), the sample's own transcript, which MiniMax checks by ASR
+(`text_validation`, up to 200 characters, a `transcript` on the sample), preview
+text read once with the clone's model (`text` + `model`, returned as the voice's
+`preview` URL), `need_volume_normalization` (`normalize_volume`) and
+`language_boost` (`language`). Unused clones expire after seven days. Voice
+creation fees are incurred on the first speech use: $1.5 a clone and $3 a
+designed voice, built into the catalogue with the per-character speech prices
+(speech-2.8/2.6/02 HD $100 and Turbo $60 per million characters, checked
+2026-12-14). MiniMax lists speech-2.8 as current, 2.6 and 02 as legacy, and no
+longer lists speech-01 (T2A still accepts it), which the catalogue deprecates
+from 2026-12-14. Audio URLs expire after 24 hours. A non-streaming incomplete
+response has no usable provider job id and is treated as failure, never as
+permission to submit the same synthesis again. An aggregator can serve MiniMax's
+API under its own names: the ctaigw aggregator answers `.../v1/t2a_v2` and
+`.../v1/voice_design` for `minimax-speech-2.8-hd`/`-turbo` (catalogued with
+speech-2.8's limits and prices) and routes voice design by the model name
+`minimax-voice-design`, which the backend's `extra.voice_design_model` sends.
+An endpoint configured as `.../v1` does not double MiniMax's `/v1` paths. See [speech](https://platform.minimax.io/docs/api-reference/speech-t2a-http),
 [cloning](https://platform.minimax.io/docs/api-reference/voice-cloning-clone),
 [file uploads](https://platform.minimax.io/docs/api-reference/file-management-upload),
 and the machine-readable [speech](https://platform.minimax.io/docs/api-reference/speech/t2a/api/openapi.json)
@@ -88,6 +106,32 @@ See Microsoft's [synthesis guide](https://learn.microsoft.com/en-us/azure/ai-ser
 [output formats](https://learn.microsoft.com/en-us/python/api/azure-cognitiveservices-speech/azure.cognitiveservices.speech.speechsynthesisoutputformat),
 [quotas](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits),
 and [SDK installation](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/quickstarts/setup-platform?pivots=programming-language-python).
+
+## Voice design
+
+`POST /v1/voices/designs` makes a reusable voice from a description: no
+recording of a real person is involved, so it takes no consent. The finished
+voice resource has `kind: "designed"` and a `preview` of itself (left out of
+`GET /v1/voices` lists), and it is used like a clone through its `voice_...` id,
+bound to its backend and credential account. Where several previews come back
+(ElevenLabs), the first one is saved as the voice.
+
+| Adapter | Design call | Request | Voice and preview |
+|---|---|---|---|
+| MiniMax | `POST /v1/voice_design` | `prompt` (the description), `preview_text` (required, up to 500 characters); `model` only when `extra.voice_design_model` names an aggregator's | `voice_id` (`ttv-voice-...`) for every speech model; hex `trial_audio`. $3 a voice on first use; preview text billed as speech. |
+| ElevenLabs | `POST /v1/text-to-voice/design`, then `POST /v1/text-to-voice` | `voice_description` (20–1,000 characters), `model_id` (`eleven_ttv_v3` for Eleven v3/v4 targets, else `eleven_multilingual_ttv_v2`), `text` (100–1,000) or `auto_generate_text` | A library voice for every model; base64 preview (MP3). Billed by preview characters. |
+| Google | `POST /v1beta/voices` | `store: true`, `type: "prompted"`, `display_name`, `prompted.input`, optional `language_code`; no preview text | A stored `voice_...` id for both Gemini 3.8 TTS models (200 a project, a year without use); a WAV `sample_audio`. |
+| DashScope | `POST /api/v1/services/audio/tts/customization` | `model: "voice-enrollment"`, `action: "create_voice"`, `target_model`, `voice_prompt` (up to 500 characters), `preview_text` (15–200), `prefix`, optional `language_hints` (zh/en) | A voice bound to its `target_model`: speech with it routes only to that model. Base64 WAV preview. 1,000 voices an account; creation is free. |
+
+Researched and not designed by the gateway: OpenAI's prompt-to-voice
+(`/v1/audio/voices` with `type: "prompt"`) makes voices that work only with
+GPT-Live, not with `/v1/audio/speech`; Azure Speech has no voice design from a
+description; xAI's custom voices are clones from a recording (API creation is
+Enterprise-only); Vidu and Mureka offer cloning but no design; Volcengine's
+Doubao Speech designs voices only into prepaid `S_` voice slots through its own
+speech API and key, which the gateway's Ark adapter does not use. Each refusal
+is a `supports_voice_design: false` (or no design capability), so the router
+never sends a design there.
 
 ## Contract
 
@@ -125,10 +169,12 @@ speaker requirements; the gateway checks transport size and format limits.
 | POST | `/v1/audio` | Accept speech, return 202 and `aud_...` |
 | GET | `/v1/audio/{audio_id}` | Read cached speech task |
 | POST | `/v1/voices` | Accept cloning, return 202 and `voice_...` |
+| POST | `/v1/voices/designs` | Accept voice design, return 202 and `voice_...` |
 | GET | `/v1/voices/{voice_id}` | Read preset or cached clone task |
 | GET | `/v1/voices` | List configured presets and this key's clones |
 | POST | `/v1/audio/estimate` | Plan speech without upstream generation |
 | POST | `/v1/voices/estimate` | Plan cloning without upstream uploads |
+| POST | `/v1/voices/designs/estimate` | Plan voice design without upstream calls |
 
 Successful clone ids can be used directly as `parameters.voice` once
 `verification_required` is false. Native voice ids, consent ids, provider
@@ -147,8 +193,8 @@ task and executes the paid operation once in the background; failure is cached
 terminally. Automatic submission fallback does not re-run a failed synthesis
 after an asynchronous task has already been accepted.
 
-MCP adds `create_audio`, `get_audio`, `create_voice`, `get_voice`, and
-`list_voices`. `estimate_cost` supports `audio` and `voice`; cloning requires
+MCP adds `create_audio`, `get_audio`, `create_voice`, `design_voice`, `get_voice`, and
+`list_voices`. `estimate_cost` supports `audio`, `voice` and `voice_design`; cloning requires
 the same `consent` and name as REST. `/v1/models` and `/v1/models/limits` accept
 `modality=audio`, including documented cloning capability, formats, speeds,
 text/sample limits and lifecycle.
@@ -187,10 +233,16 @@ remain private to that credential. `extra.audio_model` extends the served
 catalogue. REST speech adapters accept `extra.audio_base_url` to override the
 shared endpoint; Azure uses `base_url` for its SDK endpoint. The existing
 outbound proxy applies to speech calls and sample downloads. Environment-only
-deployments support `OPENAI_AUDIO_*`, `ELEVENLABS_AUDIO_*`, and `MINIMAX_AUDIO_*`
-(`API_KEY`/`API_KEYS`, `BASE_URL`, `MODEL`, `OUTBOUND_PROXY`). A split audio key
+deployments support `OPENAI_AUDIO_*`, `ELEVENLABS_AUDIO_*`, and `MINIMAX_AUDIO_*`, `GOOGLE_AUDIO_*` and `DASHSCOPE_AUDIO_*`
+(`API_KEY`/`API_KEYS`, `BASE_URL`, `MODEL`, `OUTBOUND_PROXY`); `<PROVIDER>_TTS_*`
+is a synonym (the `AUDIO` spelling wins). A split audio key
 creates a separate `<provider>-audio` backend; legacy shared provider keys also
 serve audio. Set `DEFAULT_AUDIO_PROVIDER` to select the default backend.
+`<PROVIDER>_VOICE_DESIGN_API_KEY`, `_BASE_URL` and `_MODEL` give voice design its
+own key (`extra.voice_design_api_key`, kept only when it differs from the speech
+key), endpoint (`extra.voice_design_base_url`) and upstream model name
+(`extra.voice_design_model`); a design key alone also creates the backend. The
+key must reach the same upstream account as speech, which speaks the voice.
 
 Azure accepts `AZURE_AUDIO_API_KEY`/`AZURE_AUDIO_API_KEYS`,
 `AZURE_AUDIO_REGION`, `AZURE_AUDIO_BASE_URL`, `AZURE_AUDIO_MODEL`, and
@@ -202,12 +254,13 @@ override `extra.region` and `base_url` per account. Azure prices remain unknown
 until the operator configures the applicable `azure-tts` character/request rate.
 
 Prices vary by model and contract. Operators set `catalog.models.<id>.price`
-using `per_character` and/or `per_request` for speech and `per_clone` for voice
-creation, all in USD. `per_clone` is the complete clone price and does not add
-the speech `per_request` charge. Clone estimates do not reuse speech character rates;
+using `per_character` and/or `per_request` for speech, `per_clone` for voice
+cloning and `per_design` for voice design, all in USD. `per_clone` and
+`per_design` are complete voice prices and do not add the speech `per_request`
+charge (preview text that a provider bills as speech is not included). Clone estimates do not reuse speech character rates;
 unknown-length speech is not priced using a fabricated duration. Estimates,
 reservations, budget scopes, and terminal settlement use the existing ledger.
-No unverified provider list prices are built in. Missing operation prices stay
+Only official list prices are built in (MiniMax's, checked 2026-12-14). Missing operation prices stay
 unknown and are excluded by budgets/cost caps unless the existing unpriced
 budget policy is enabled.
 
