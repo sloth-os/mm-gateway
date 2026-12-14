@@ -18,10 +18,12 @@ class OpenAISpeechMixin(SpeechTaskMixin):
                 return "Voice cloning is not enabled for this account."
             if model in {"tts-1", "tts-1-hd"}:
                 return "This speech model does not support cloned voices."
-            if len(request.samples) != 1 or not request.consent.recording_uri:
+            if len(request.samples) != 1 or request.prompt_part() or not request.consent.recording_uri:
                 return "This cloning model requires one sample and a consent recording."
-            if request.parameters.description is not None or request.parameters.remove_background_noise is not None:
-                return "This cloning model does not support description or noise removal."
+            p = request.parameters
+            if any(value is not None for value in (p.description, p.remove_background_noise, p.normalize_volume,
+                                                   p.language, p.preview_text, request.samples[0].transcript)):
+                return "This cloning model takes only a name, a sample and a consent recording."
             return None
         p = request.parameters
         if request.native_voice_id and model in {"tts-1", "tts-1-hd"}:

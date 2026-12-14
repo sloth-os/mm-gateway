@@ -1,4 +1,4 @@
-"""Provider-neutral speech synthesis and reusable voice clone resources."""
+"""Provider-neutral speech synthesis and reusable voice resources (cloned or designed)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, Path, Request
 
 from mm_gateway.config import KeyConfig
-from mm_gateway.schemas.api import AudioRequest, AudioTaskResponse, VoiceCloneRequest, VoiceListResponse, VoiceResponse
+from mm_gateway.schemas.api import (
+    AudioRequest, AudioTaskResponse, VoiceCloneRequest, VoiceDesignRequest, VoiceListResponse, VoiceResponse,
+)
 from mm_gateway.server.auth import get_api_key
 from mm_gateway.server.routes._audio_resources import (
     create_resource, get_audio_resource, get_voice_resource, list_voice_resources,
@@ -53,6 +55,18 @@ async def create_voice(request: Request, body: Annotated[VoiceCloneRequest, Body
     return render_resource(resource, request, resource_url=resource.links.self_url, created=True, replayed=replayed)
 
 
+@router.post("/v1/voices/designs", name="create_voice_design", operation_id="createVoiceDesign",
+             summary="Design a reusable voice from a description", status_code=202, response_model=VoiceResponse,
+             response_model_exclude_none=True,
+             responses={202: {"description": "Voice design accepted.", "headers": RESOURCE_HEADERS}})
+async def create_voice_design(request: Request, body: Annotated[VoiceDesignRequest, Body()],
+                              key: Annotated[KeyConfig, Depends(get_api_key)],
+                              idempotency_key: IdempotencyKeyHeader = None):
+    resource, replayed = await create_resource(request.app.state, body, key, idempotency_key,
+                      lambda id: str(request.url_for("get_voice", voice_id=id)), design=True)
+    return render_resource(resource, request, resource_url=resource.links.self_url, created=True, replayed=replayed)
+
+
 @router.get("/v1/voices", name="list_voices", operation_id="listVoices", summary="List usable voice presets and owned clones",
             response_model=VoiceListResponse, response_model_exclude_none=True,
             responses={200: {"description": "Voices available to this key.", "headers": {"ETag": RESOURCE_HEADERS["ETag"]}},
@@ -65,7 +79,8 @@ async def list_voices(request: Request, key: Annotated[KeyConfig, Depends(get_ap
     return render_conditional_json(body, request)
 
 
-@router.get("/v1/voices/{voice_id}", name="get_voice", operation_id="getVoice", summary="Retrieve a voice or clone task",
+@router.get("/v1/voices/{voice_id}", name="get_voice", operation_id="getVoice",
+            summary="Retrieve a voice, or its clone or design task",
             response_model=VoiceResponse, response_model_exclude_none=True,
             responses={200: {"description": "Current voice state.", "headers": POLL_HEADERS},
                        304: {"description": "Unchanged voice."}})

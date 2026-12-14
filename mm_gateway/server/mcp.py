@@ -38,8 +38,11 @@ from mm_gateway.schemas.api import (
     AudioInputList,
     AudioParameters,
     AudioRequest,
+    TextInput,
     VoiceCloneRequest,
     VoiceConsent,
+    VoiceDesignParameters,
+    VoiceDesignRequest,
     VoiceInputList,
     VoiceParameters,
     VoiceListResponse,
@@ -71,6 +74,7 @@ from mm_gateway.server.routes._resources import (
 )
 from mm_gateway.translators.rest import (
     from_audio_request,
+    from_voice_design_request,
     from_voice_request,
     from_image_request,
     from_music_request,
@@ -509,15 +513,36 @@ def _build_mcp_server(app: FastAPI) -> MCPServer:
 
     @mcp.tool()
     @_tool
+    async def design_voice(
+        ctx: Context,
+        input: list[TextInput],
+        parameters: VoiceDesignParameters,
+        model: str | None = None,
+        routing: RoutingDirective | None = None,
+        metadata: dict[str, Any] | None = None,
+        idempotency_key: IdempotencyKey = None,
+    ) -> str:
+        """Design a new voice from a text description and return a reusable gateway voice id.
+
+        ``input`` holds the description in text parts. The finished voice carries a short ``preview`` of itself.
+        """
+        body = VoiceDesignRequest(model=model, input=input, parameters=parameters, routing=routing,
+                                  metadata=metadata or {})
+        resource, _ = await create_resource(app.state, body, _key(ctx), idempotency_key,
+                                           lambda id: f"/v1/voices/{id}", design=True)
+        return resource.model_dump_json(by_alias=True, exclude_none=True)
+
+    @mcp.tool()
+    @_tool
     async def get_voice(ctx: Context, id: str) -> str:
-        """Retrieve a preset or the cached voice-clone task state."""
+        """Retrieve a preset, or the cached clone or design task state of a voice."""
         resource = await get_voice_resource(app.state, _key(ctx), id, f"/v1/voices/{id}")
         return resource.model_dump_json(by_alias=True, exclude_none=True)
 
     @mcp.tool()
     @_tool
     async def list_voices(ctx: Context) -> str:
-        """List gateway presets and voice clones owned by this key."""
+        """List gateway presets and the voices (cloned or designed) owned by this key."""
         resources = await list_voice_resources(app.state, _key(ctx), lambda id: f"/v1/voices/{id}")
         return VoiceListResponse(data=resources).model_dump_json(by_alias=True, exclude_none=True)
 
@@ -525,7 +550,7 @@ def _build_mcp_server(app: FastAPI) -> MCPServer:
     @_tool
     async def estimate_cost(
         ctx: Context,
-        modality: Literal["image", "video", "music", "audio", "voice"],
+        modality: Literal["image", "video", "music", "audio", "voice", "voice_design"],
         input: list[dict[str, Any]],
         parameters: dict[str, Any] | None = None,
         model: str | None = None,
@@ -547,6 +572,8 @@ def _build_mcp_server(app: FastAPI) -> MCPServer:
         if modality == "voice":
             payload["consent"] = consent
             unified = from_voice_request(VoiceCloneRequest.model_validate(payload))
+        elif modality == "voice_design":
+            unified = from_voice_design_request(VoiceDesignRequest.model_validate(payload))
         elif modality == "audio":
             unified = await app.state.audio_service.prepare(from_audio_request(AudioRequest.model_validate(payload)), key)
         elif modality == "image":
@@ -555,7 +582,7 @@ def _build_mcp_server(app: FastAPI) -> MCPServer:
             unified = from_video_request(VideoRequest.model_validate(payload))
         else:
             unified = from_music_request(MusicRequest.model_validate(payload))
-        body = await estimate_route_with_plugins(registry, app.state.ledger, unified, key=key, modality="audio" if modality == "voice" else modality,
+        body = await estimate_route_with_plugins(registry, app.state.ledger, unified, key=key, modality="audio" if modality in ("voice", "voice_design") else modality,
                               policy=resolve_policy(app.state.settings, routing))
         return EstimateResponse.model_validate(body).model_dump_json(exclude_none=True)
 

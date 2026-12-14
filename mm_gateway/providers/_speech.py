@@ -7,17 +7,19 @@ import base64
 import re
 import time
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-from mm_gateway.core.base import AudioProvider, VoiceCloneProvider
+from mm_gateway.core.base import AudioProvider, VoiceCloneProvider, VoiceDesignProvider
 from mm_gateway.core.exceptions import ProviderRequestError, ValidationError
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.providers._http import _map_status, make_client
 from mm_gateway.schemas.api import AudioOutput
 from mm_gateway.schemas.audio import (
-    AudioUsage, UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceRequest, UnifiedVoiceTask,
+    AudioUsage, UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceDesignRequest, UnifiedVoiceRequest,
+    UnifiedVoiceTask,
 )
 
 log = get_logger("provider.speech")
@@ -31,6 +33,41 @@ def inline_audio(blob: bytes, fmt: str, **details: Any) -> AudioOutput:
     mime = MIME_TYPES[fmt]
     return AudioOutput(uri=f"data:{mime};base64,{base64.b64encode(blob).decode()}",
                        mime_type=mime, **details)
+
+
+def sniff_audio_mime(blob: bytes) -> str:
+    """The container of encoded audio bytes, from their magic number (MP3 when nothing else matches)."""
+    if blob[:4] == b"RIFF" and blob[8:12] == b"WAVE":
+        return "audio/wav"
+    if blob[:4] == b"fLaC":
+        return "audio/flac"
+    if blob[:4] == b"OggS":
+        return "audio/ogg"
+    if blob[4:8] == b"ftyp":
+        return "audio/mp4"
+    return "audio/mpeg"
+
+
+def preview_audio(blob: bytes, mime_type: str | None = None, **details: Any) -> AudioOutput:
+    """A voice preview carried inline; the type is the provider's when it names one, else sniffed."""
+    if not blob:
+        raise ProviderRequestError("Voice provider returned an empty preview.")
+    mime = (mime_type or "").split(";", 1)[0].strip().lower() or sniff_audio_mime(blob)
+    if not mime.startswith("audio/"):
+        mime = sniff_audio_mime(blob)
+    return AudioOutput(uri=f"data:{mime};base64,{base64.b64encode(blob).decode()}", mime_type=mime, **details)
+
+
+@dataclass
+class CreatedVoice:
+    """What an adapter's ``_clone``/``_design`` made. ``_clone`` may still return ``(native_id, verify)``."""
+
+    native_voice_id: str | None
+    verification_required: bool = False
+    preview: AudioOutput | None = None
+    usage: AudioUsage | None = None
+    # The one speech model the voice works with, when the provider binds it to one.
+    voice_model: str | None = None
 
 
 class SpeechAudioTaskMixin(AudioProvider):
@@ -57,14 +94,27 @@ class SpeechAudioTaskMixin(AudioProvider):
             self._speech_tasks: dict[str, dict[str, Any]] = {}
         return self._speech_tasks
 
-    async def _speech_request(self, path: str, *, method: str = "POST", **kwargs: Any) -> httpx.Response:
-        base = self.backend.extra.get("audio_base_url") or self.backend.base_url or self.default_speech_base
-        headers = {"xi-api-key": self.backend.api_key} if self.name == "elevenlabs" else {
-            "Authorization": f"Bearer {self.backend.api_key}"
-        }
+    def _speech_headers(self, api_key: str) -> dict[str, str]:
+        if self.name == "elevenlabs":
+            return {"xi-api-key": api_key}
+        return {"Authorization": f"Bearer {api_key}"}
+
+    def _speech_base(self, *, design: bool = False) -> str:
+        """Speech calls go to ``audio_base_url``; voice design to ``voice_design_base_url`` when one is set."""
+        extra = self.backend.extra
+        if design and extra.get("voice_design_base_url"):
+            return extra["voice_design_base_url"]
+        return extra.get("audio_base_url") or self.backend.base_url or self.default_speech_base
+
+    async def _speech_request(self, path: str, *, method: str = "POST", design: bool = False,
+                              **kwargs: Any) -> httpx.Response:
+        """One upstream call. ``design`` uses the backend's voice-design endpoint and key, when configured
+        (``extra.voice_design_base_url`` / ``extra.voice_design_api_key``); they must reach the same upstream
+        account as speech, or the designed voice cannot be spoken."""
+        api_key = (self.backend.extra.get("voice_design_api_key") if design else None) or self.backend.api_key
         try:
-            async with make_client(base, headers=headers, timeout=240,
-                                   proxy_url=self.backend.extra.get("outbound_proxy")) as client:
+            async with make_client(self._speech_base(design=design), headers=self._speech_headers(api_key),
+                                   timeout=240, proxy_url=self.backend.extra.get("outbound_proxy")) as client:
                 request = client.build_request(method, path, **kwargs)
                 # httpx multipart bodies are streaming even when their source
                 # is bytes. Materialize before the shared logging hook reads
@@ -78,7 +128,7 @@ class SpeechAudioTaskMixin(AudioProvider):
                                        status_code=_map_status(response.status_code))
         return response
 
-    def _validate_request(self, request: UnifiedAudioRequest | UnifiedVoiceRequest) -> None:
+    def _validate_request(self, request: UnifiedAudioRequest | UnifiedVoiceRequest | UnifiedVoiceDesignRequest) -> None:
         if reason := self.audio_request_error(request, request.model):
             raise ValidationError(reason)
 
@@ -88,6 +138,11 @@ class SpeechAudioTaskMixin(AudioProvider):
                                 model=request.model, status="pending", created_at=int(time.time()))
         self._state()[task.task_id] = {"request": request.model_copy(deep=True), "task": task, "lock": asyncio.Lock()}
         return task.model_copy(deep=True)
+
+    async def _make_voice(self, request: UnifiedVoiceRequest | UnifiedVoiceDesignRequest) -> CreatedVoice:
+        made = await (self._design(request) if isinstance(request, UnifiedVoiceDesignRequest)
+                      else self._clone(request))
+        return made if isinstance(made, CreatedVoice) else CreatedVoice(*made)
 
     async def _observe(self, task_id: str, kind: type) -> UnifiedAudioTask | UnifiedVoiceTask:
         record = self._state().get(task_id)
@@ -110,14 +165,21 @@ class SpeechAudioTaskMixin(AudioProvider):
                     if not task.outputs:
                         raise ProviderRequestError("Speech provider returned no outputs", provider=self.name)
                 else:
-                    task.native_voice_id, task.verification_required = await self._clone(record["request"])
-                    if not task.native_voice_id:
-                        raise ProviderRequestError("Cloning returned no voice id", provider=self.name)
+                    made = await self._make_voice(record["request"])
+                    if not made.native_voice_id:
+                        raise ProviderRequestError("The provider returned no voice id", provider=self.name)
+                    task.native_voice_id, task.verification_required = made.native_voice_id, made.verification_required
+                    task.preview, task.voice_model = made.preview, made.voice_model
+                    if made.usage is not None:
+                        task.usage = made.usage
                 task.status = "running" if isinstance(task, UnifiedVoiceTask) and task.verification_required else "succeeded"
             except Exception as exc:
                 log.warning("speech_task_failed", provider=self.name, task_id=task_id, error=str(exc))
                 task.status = "failed"
-                task.error = "Voice cloning failed." if isinstance(task, UnifiedVoiceTask) else "Speech generation failed."
+                if isinstance(task, UnifiedAudioTask):
+                    task.error = "Speech generation failed."
+                else:
+                    task.error = "Voice design failed." if task.kind == "designed" else "Voice cloning failed."
             if task.status in {"succeeded", "failed"}:
                 task.completed_at = int(time.time())
             record.pop("request", None)
@@ -127,17 +189,19 @@ class SpeechAudioTaskMixin(AudioProvider):
         return await self._observe(task_id, UnifiedAudioTask)
 
 
-class SpeechTaskMixin(SpeechAudioTaskMixin, VoiceCloneProvider):
-    """Speech task execution with reusable voice creation and verification."""
+class _VoiceTaskMixin(SpeechAudioTaskMixin):
+    """Reusable voices made once in the background, whichever way they are made."""
 
     async def _verification_required(self, native_voice_id: str) -> bool:
         """Adapters that require upstream verification observe it without re-cloning."""
         return True
 
-    async def create_voice_task(self, request: UnifiedVoiceRequest) -> UnifiedVoiceTask:
+    def _accept_voice(self, request: UnifiedVoiceRequest | UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:
         self._validate_request(request)
-        task = UnifiedVoiceTask(task_id=f"clone-{uuid.uuid4().hex}", provider=self.name,
+        designed = isinstance(request, UnifiedVoiceDesignRequest)
+        task = UnifiedVoiceTask(task_id=f"{'design' if designed else 'clone'}-{uuid.uuid4().hex}", provider=self.name,
                                 model=request.model, name=request.parameters.name, status="pending",
+                                kind="designed" if designed else "cloned",
                                 account_id=self.backend.extra.get("__account_id", "default"),
                                 created_at=int(time.time()))
         self._state()[task.task_id] = {"request": request.model_copy(deep=True), "task": task, "lock": asyncio.Lock()}
@@ -145,3 +209,20 @@ class SpeechTaskMixin(SpeechAudioTaskMixin, VoiceCloneProvider):
 
     async def get_voice_task(self, task_id: str) -> UnifiedVoiceTask:
         return await self._observe(task_id, UnifiedVoiceTask)
+
+
+class SpeechTaskMixin(_VoiceTaskMixin, VoiceCloneProvider):
+    """Speech task execution with reusable voice creation and verification."""
+
+    async def create_voice_task(self, request: UnifiedVoiceRequest) -> UnifiedVoiceTask:
+        return self._accept_voice(request)
+
+
+class SpeechDesignMixin(_VoiceTaskMixin, VoiceDesignProvider):
+    """Voices designed from a description; ``_design`` runs once, in the background."""
+
+    async def create_voice_design_task(self, request: UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:
+        return self._accept_voice(request)
+
+    async def _design(self, request: UnifiedVoiceDesignRequest) -> CreatedVoice:
+        raise NotImplementedError

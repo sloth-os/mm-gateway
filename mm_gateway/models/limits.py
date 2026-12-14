@@ -121,6 +121,8 @@ class ModelLimits:
     # ``False``: the model has no negative prompt field; ``negative_prompt`` is merged into the prompt (best_effort.py).
     supports_negative_prompt: bool | None = None
     supports_voice_cloning: bool | None = None
+    # Makes a reusable voice from a text description (``POST /v1/voices/designs``).
+    supports_voice_design: bool | None = None
     supports_instructions: bool | None = None
     max_voice_samples: int | None = None
     min_speed: float | None = None
@@ -178,8 +180,8 @@ class ModelLimits:
             "supports_audio_output", "supports_upscale", "supports_frame_interpolation",
             "supports_segmentation", "supports_performance", "supports_video_edit", "supports_video_extension",
             "deprecated_on", "retired_on", "replacement",
-            "supports_voice_cloning", "supports_instructions", "exclusive_frames_and_references",
-            "supports_negative_prompt",
+            "supports_voice_cloning", "supports_voice_design", "supports_instructions",
+            "exclusive_frames_and_references", "supports_negative_prompt",
         ):
             value = getattr(self, key)
             if value is not None:
@@ -1282,7 +1284,7 @@ for _model in ("acestep-v15-turbo", "acestep-v15-sft", "acestep-v15-base", "aces
 
 # Speech constraints checked against official APIs on 2026-10-03.
 _LIMITS["azure-tts"] = ModelLimits(
-    modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=False,
+    modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=False, supports_voice_design=False,
     supports_instructions=False, min_speed=0.5, max_speed=2,
     supported_file_formats=("mp3", "wav", "pcm", "opus"),
     supported_sample_rates=(8000, 16000, 22050, 24000, 44100, 48000),
@@ -1295,11 +1297,14 @@ _LIMITS["azure-tts"] = ModelLimits(
 _openai_speech = ModelLimits(
     modality="audio", input_modalities=(_TEXT,), max_prompt_chars=4096,
     supports_voice_cloning=True, max_voice_samples=1, supports_instructions=True,
+    # OpenAI's prompt-to-voice voices work only in GPT-Live sessions, not on /v1/audio/speech.
+    supports_voice_design=False,
     min_speed=0.25, max_speed=4,
     supported_file_formats=("mp3", "opus", "aac", "flac", "wav", "pcm"),
     source_urls=("https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create",
                  "https://developers.openai.com/api/docs/guides/custom-voices"),
-    notes="Cloning requires eligible account access, operator opt-in and a consent recording. PCM is 24 kHz mono.",
+    notes="Cloning requires eligible account access, operator opt-in and a consent recording. PCM is 24 kHz mono. "
+          "Voices designed from a description (prompt-to-voice) work only with GPT-Live, so none are designed here.",
 )
 # OpenAI deprecated every /v1/audio/speech model on 2026-10-01 (shutdown 2027-01-06). Its suggested replacement,
 # gpt-realtime-2.1-mini, runs on the Realtime API and is not served by the speech endpoint.
@@ -1314,13 +1319,17 @@ for _model in ("gpt-4o-mini-tts", "gpt-4o-mini-tts-2025-12-15"):
 for _model in ("tts-1", "tts-1-hd"):
     _LIMITS[_model] = replace(_openai_speech, supports_instructions=False, supports_voice_cloning=False)
 _eleven_speech = ModelLimits(
-    modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=True,
+    modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=True, supports_voice_design=True,
     max_voice_samples=10, supports_instructions=False, min_speed=0.7, max_speed=1.2,
     supported_file_formats=("mp3", "pcm", "wav", "opus"),
     supported_sample_rates=(8000, 16000, 22050, 24000, 32000, 44100, 48000),
     source_urls=("https://elevenlabs.io/docs/api-reference/text-to-speech/convert",
-                 "https://elevenlabs.io/docs/api-reference/voices/ivc/create"),
-    notes="Output encoding combinations and account plan restrictions apply; WAV wraps PCM as mono S16LE.",
+                 "https://elevenlabs.io/docs/api-reference/voices/ivc/create",
+                 "https://elevenlabs.io/docs/api-reference/text-to-voice/design",
+                 "https://elevenlabs.io/docs/api-reference/text-to-voice/create"),
+    notes="Output encoding combinations and account plan restrictions apply; WAV wraps PCM as mono S16LE. "
+          "Voice Design takes a 20-1,000 character description and 100-1,000 characters of preview text (or writes "
+          "its own); the gateway saves the first preview as the voice, which then works with every model.",
 )
 for _model, _chars in (("eleven_v3", 5000), ("eleven_multilingual_v2", 10000),
                        ("eleven_flash_v2_5", 40000)):
@@ -1337,23 +1346,44 @@ _eleven_v4 = replace(_eleven_speech, min_speed=1.0, max_speed=1.0,
           + _eleven_speech.notes,
     source_urls=(*_eleven_speech.source_urls, "https://elevenlabs.io/docs/overview/models",
                  "https://elevenlabs.io/docs/overview/capabilities/text-to-speech/eleven-v4"))
-_LIMITS["eleven_v4"] = replace(_eleven_v4, max_prompt_chars=10000)
+# ElevenLabs' character-limit table gives Eleven v4 100,000 characters a request (checked 2026-12-14).
+_LIMITS["eleven_v4"] = replace(_eleven_v4, max_prompt_chars=100000)
 _LIMITS["eleven_v4_turbo"] = replace(_eleven_v4,
     notes="Real-time Eleven v4 (~100 ms median inference). " + _eleven_v4.notes)
+_MINIMAX_SPEECH_DOCS = ("https://platform.minimax.io/docs/api-reference/speech-t2a-http",
+                        "https://platform.minimax.io/docs/api-reference/voice-cloning-clone",
+                        "https://platform.minimax.io/docs/api-reference/voice-design-design",
+                        "https://platform.minimax.io/docs/guides/models-intro")
 _minimax_speech = ModelLimits(
     modality="audio", input_modalities=(_TEXT,), max_prompt_chars=9999,
-    supports_voice_cloning=True, max_voice_samples=1, supports_instructions=False,
+    supports_voice_cloning=True, max_voice_samples=1, supports_voice_design=True, supports_instructions=False,
     min_speed=0.5, max_speed=2,
     supported_file_formats=("mp3", "pcm", "flac", "wav", "opus"),
     supported_sample_rates=(8000, 16000, 22050, 24000, 32000, 44100),
-    source_urls=("https://platform.minimax.io/docs/api-reference/speech-t2a-http",
-                 "https://platform.minimax.io/docs/api-reference/voice-cloning-clone"),
-    notes="Cloning accepts one MP3/M4A/WAV sample of 10–300 seconds, up to 20 MB; unused clones expire after seven days.",
+    source_urls=_MINIMAX_SPEECH_DOCS,
+    notes="Cloning takes one MP3/M4A/WAV sample of 10 s-5 min (up to 20 MB), optionally a prompt clip under 8 s with "
+          "its transcript, a sample transcript checked by ASR (up to 200 characters) and preview text read by the "
+          "model; voice design takes a description and up to 500 characters of preview text. A clone or designed "
+          "voice not used within seven days is deleted; its fee is charged on first use.",
 )
-for _model in ("speech-2.8-hd", "speech-2.8-turbo", "speech-2.6-hd", "speech-2.6-turbo",
-               "speech-02-hd", "speech-02-turbo", "speech-01-hd", "speech-01-turbo"):
+# speech-2.8 is MiniMax's current speech generation; 2.6 and 02 are listed as legacy models (still sold at the same
+# prices). speech-01 is no longer listed among MiniMax's models or prices, though T2A still accepts the id: the
+# catalogue deprecates it from the day that was checked (2026-12-14).
+for _model in ("speech-2.8-hd", "speech-2.8-turbo"):
     _LIMITS[_model] = _minimax_speech
-
+for _model in ("speech-2.6-hd", "speech-2.6-turbo", "speech-02-hd", "speech-02-turbo"):
+    _LIMITS[_model] = replace(_minimax_speech, notes="Legacy model (MiniMax lists speech-2.8 first). "
+                                                     + _minimax_speech.notes)
+for _model, _replacement in (("speech-01-hd", "speech-2.8-hd"), ("speech-01-turbo", "speech-2.8-turbo")):
+    _LIMITS[_model] = replace(_minimax_speech, deprecated_on="2026-12-14", replacement=_replacement,
+                              notes="No longer listed among MiniMax's models or prices; T2A still accepts the id. "
+                                    + _minimax_speech.notes)
+# The ctaigw aggregator serves speech-2.8 under its own names with MiniMax's API (T2A at .../v1/t2a_v2, voice
+# design at .../v1/voice_design with its own model name, minimax-voice-design); it answers the official ids with
+# model_not_found (checked 2026-12-14).
+for _model in ("speech-2.8-hd", "speech-2.8-turbo"):
+    _LIMITS[f"minimax-{_model}"] = replace(_minimax_speech, notes=f"The ctaigw aggregator's name for {_model}. "
+                                                                   + _minimax_speech.notes)
 
 def limits_for(model: str, modality: str) -> ModelLimits:
     """Return the limits catalogue entry for ``model``.

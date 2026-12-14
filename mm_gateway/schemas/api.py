@@ -648,6 +648,16 @@ class VoiceSampleInput(BaseModel):
 
     type: Literal["audio"]
     uri: VoiceMediaUri
+    role: Literal["sample", "prompt"] = Field(
+        "sample",
+        description="`sample`: a recording of the speaker to clone. `prompt`: one short extra clip of the same "
+                    "speaker, with its `transcript`, that steers similarity and stability (MiniMax: under 8 s).",
+    )
+    transcript: str | None = Field(
+        None, min_length=1, max_length=1000, pattern=r".*\S.*",
+        description="What the clip says. On a `sample`, providers that check it (MiniMax: up to 200 characters) "
+                    "reject a recording whose speech does not match; a `prompt` clip requires it.",
+    )
 
 
 VoiceInputList = Annotated[list[VoiceSampleInput], Field(min_length=1, max_length=10)]
@@ -674,12 +684,22 @@ class VoiceConsent(BaseModel):
         return self
 
 
+VoiceLanguage = Annotated[str, Field(pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+                                     description="ISO 639 language code, optionally with a region (`en`, `en-GB`).")]
+PreviewText = Annotated[str, Field(min_length=1, max_length=1000, pattern=r".*\S.*")]
+
+
 class VoiceParameters(BaseModel):
     model_config = _STRICT
 
     name: str = Field(..., min_length=1, max_length=128, pattern=r".*\S.*")
     description: str | None = Field(None, max_length=1000)
     remove_background_noise: bool | None = None
+    normalize_volume: bool | None = Field(None, description="Level the sample's loudness before cloning.")
+    language: VoiceLanguage | None = Field(None, description="The language the clone will mostly speak.")
+    preview_text: PreviewText | None = Field(
+        None, description="Text the new voice reads once, returned as the voice's `preview` (billed as speech).",
+    )
 
 
 class VoiceCloneRequest(_RequestBase):
@@ -693,16 +713,66 @@ class VoiceCloneRequest(_RequestBase):
     parameters: VoiceParameters
     consent: VoiceConsent
 
+    @model_validator(mode="after")
+    def _sample_roles(self) -> "VoiceCloneRequest":
+        prompts = [part for part in self.input if part.role == "prompt"]
+        if len(prompts) == len(self.input):
+            raise ValueError("voice cloning needs at least one sample recording")
+        if len(prompts) > 1:
+            raise ValueError("voice cloning takes at most one prompt clip")
+        if prompts and not prompts[0].transcript:
+            raise ValueError("a prompt clip requires its transcript")
+        return self
+
+
+class VoiceDesignParameters(BaseModel):
+    model_config = _STRICT
+
+    name: str = Field(..., min_length=1, max_length=128, pattern=r".*\S.*")
+    preview_text: PreviewText | None = Field(
+        None,
+        description="What the designed voice reads in its preview. MiniMax (up to 500 characters) and DashScope "
+                    "(15-200) require it, ElevenLabs takes 100-1,000 or writes its own, and Gemini writes its own "
+                    "and accepts none.",
+    )
+    language: VoiceLanguage | None = Field(
+        None, description="The voice's primary language, where the provider takes one (Gemini; DashScope: zh or en).",
+    )
+
+
+class VoiceDesignRequest(_RequestBase):
+    """Create a voice from a description: no recording of a real person, so no consent."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"example": {
+            "input": [{"type": "text", "text": "A calm, warm narrator in her forties with a light British accent, "
+                                               "unhurried and reassuring."}],
+            "parameters": {"name": "Narrator", "preview_text": "Welcome back. Tonight we follow the river north, "
+                                                               "to where the old mill still turns."}}},
+    )
+    input: Annotated[list[TextInput], Field(min_length=1, description="The voice description, in text parts.")]
+    parameters: VoiceDesignParameters
+
+    @model_validator(mode="after")
+    def _described(self) -> "VoiceDesignRequest":
+        if not any(part.text.strip() for part in self.input):
+            raise ValueError("voice design needs a description of the voice")
+        return self
+
 
 class VoiceResponse(BaseModel):
     model_config = _RESPONSE
 
     id: str
     object: Literal["voice"] = "voice"
-    kind: Literal["preset", "cloned"] = "cloned"
+    kind: Literal["preset", "cloned", "designed"] = "cloned"
     name: str
     model: str | None = None
     status: TaskStatus
+    preview: AudioOutput | None = Field(
+        None, description="A short sample of the new voice, when its provider returns one (omitted from lists).",
+    )
     verification_required: bool = False
     error: TaskError | None = None
     usage: Usage | None = None
@@ -839,6 +909,8 @@ __all__ = [
     "AudioTaskResponse",
     "VoiceCloneRequest",
     "VoiceConsent",
+    "VoiceDesignParameters",
+    "VoiceDesignRequest",
     "VoiceInputList",
     "VoiceListResponse",
     "VoiceParameters",

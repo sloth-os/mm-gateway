@@ -687,6 +687,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/voices/designs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Design a reusable voice from a description */
+        post: operations["createVoiceDesign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/voices/designs/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Estimate voice design */
+        post: operations["estimateVoiceDesign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/voices/estimate": {
         parameters: {
             query?: never;
@@ -711,7 +745,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Retrieve a voice or clone task */
+        /** Retrieve a voice, or its clone or design task */
         get: operations["getVoice"];
         put?: never;
         post?: never;
@@ -2438,6 +2472,58 @@ export interface components {
             /** Recording Uri */
             recording_uri?: string | null;
         };
+        /** VoiceDesignParameters */
+        VoiceDesignParameters: {
+            /**
+             * Language
+             * @description The voice's primary language, where the provider takes one (Gemini; DashScope: zh or en).
+             */
+            language?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Preview Text
+             * @description What the designed voice reads in its preview. MiniMax (up to 500 characters) and DashScope (15-200) require it, ElevenLabs takes 100-1,000 or writes its own, and Gemini writes its own and accepts none.
+             */
+            preview_text?: string | null;
+        };
+        /**
+         * VoiceDesignRequest
+         * @description Create a voice from a description: no recording of a real person, so no consent.
+         * @example {
+         *       "input": [
+         *         {
+         *           "text": "A calm, warm narrator in her forties with a light British accent, unhurried and reassuring.",
+         *           "type": "text"
+         *         }
+         *       ],
+         *       "parameters": {
+         *         "name": "Narrator",
+         *         "preview_text": "Welcome back. Tonight we follow the river north, to where the old mill still turns."
+         *       }
+         *     }
+         */
+        VoiceDesignRequest: {
+            /**
+             * Input
+             * @description The voice description, in text parts.
+             */
+            input: components["schemas"]["TextInput"][];
+            /**
+             * Metadata
+             * @description Client-owned metadata returned unchanged with the task.
+             */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Model
+             * @description Model id returned by GET /v1/models, or omit / set to `auto` to let the gateway auto-route to a backend whose limits fit the request's input (modalities, dimensions, duration, ...).
+             */
+            model?: string | null;
+            parameters: components["schemas"]["VoiceDesignParameters"];
+            routing?: components["schemas"]["RoutingDirective"] | null;
+        };
         /** VoiceListResponse */
         VoiceListResponse: {
             /** Data */
@@ -2455,8 +2541,23 @@ export interface components {
         VoiceParameters: {
             /** Description */
             description?: string | null;
+            /**
+             * Language
+             * @description The language the clone will mostly speak.
+             */
+            language?: string | null;
             /** Name */
             name: string;
+            /**
+             * Normalize Volume
+             * @description Level the sample's loudness before cloning.
+             */
+            normalize_volume?: boolean | null;
+            /**
+             * Preview Text
+             * @description Text the new voice reads once, returned as the voice's `preview` (billed as speech).
+             */
+            preview_text?: string | null;
             /** Remove Background Noise */
             remove_background_noise?: boolean | null;
         };
@@ -2474,7 +2575,7 @@ export interface components {
              * @default cloned
              * @enum {string}
              */
-            kind: "preset" | "cloned";
+            kind: "preset" | "cloned" | "designed";
             links: components["schemas"]["ResourceLinks"];
             /** Metadata */
             metadata?: {
@@ -2490,6 +2591,8 @@ export interface components {
              * @constant
              */
             object: "voice";
+            /** @description A short sample of the new voice, when its provider returns one (omitted from lists). */
+            preview?: components["schemas"]["AudioOutput"] | null;
             routing?: components["schemas"]["RoutingInfo"] | null;
             /**
              * Status
@@ -2507,6 +2610,18 @@ export interface components {
         };
         /** VoiceSampleInput */
         VoiceSampleInput: {
+            /**
+             * Role
+             * @description `sample`: a recording of the speaker to clone. `prompt`: one short extra clip of the same speaker, with its `transcript`, that steers similarity and stability (MiniMax: under 8 s).
+             * @default sample
+             * @enum {string}
+             */
+            role: "sample" | "prompt";
+            /**
+             * Transcript
+             * @description What the clip says. On a `sample`, providers that check it (MiniMax: up to 200 characters) reject a recording whose speech does not match; a `prompt` clip requires it.
+             */
+            transcript?: string | null;
             /**
              * Type
              * @constant
@@ -6660,6 +6775,220 @@ export interface operations {
             };
             /** @description Idempotency key conflicts with an earlier request. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service returned an error. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description No usable generation service is configured. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service timed out. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    createVoiceDesign: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated key used to safely retry this create request. Reuse with a different body returns 409. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoiceDesignRequest"];
+            };
+        };
+        responses: {
+            /** @description Voice design accepted. */
+            202: {
+                headers: {
+                    /** @description Version identifier for conditional polling. */
+                    ETag?: string;
+                    /** @description true when the response replays an earlier create request. */
+                    "Idempotency-Replayed"?: boolean;
+                    /** @description Canonical task URL with rel="self". */
+                    Link?: string;
+                    /** @description Canonical URL of the created task resource. */
+                    Location?: string;
+                    /** @description Suggested number of seconds before polling again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceResponse"];
+                };
+            };
+            /** @description Invalid request (invalid_request_error / unsupported_feature). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Missing or unknown API key (unauthorized). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Key not allowed to perform the request (forbidden). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Model or task not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Idempotency key conflicts with an earlier request. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service returned an error. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description No usable generation service is configured. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service timed out. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    estimateVoiceDesign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoiceDesignRequest"];
+            };
+        };
+        responses: {
+            /** @description How auto mode would route the request, and its estimated cost. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateResponse"];
+                };
+            };
+            /** @description Invalid request (invalid_request_error / unsupported_feature). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Missing or unknown API key (unauthorized). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Key not allowed to perform the request (forbidden). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Model or task not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

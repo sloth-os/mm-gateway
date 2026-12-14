@@ -127,6 +127,14 @@ jobs:
           MINIMAX_AUDIO_API_KEY: ${{ secrets.MINIMAX_AUDIO_API_KEY }}
           MINIMAX_AUDIO_BASE_URL: ${{ vars.MINIMAX_AUDIO_BASE_URL }}
           MINIMAX_AUDIO_MODEL: ${{ vars.MINIMAX_AUDIO_MODEL }}
+          # MiniMax speech under the TTS names (a synonym of *_AUDIO_*), and voice design: its own key, endpoint and
+          # (an aggregator's) model name, on the same upstream account as speech.
+          MINIMAX_TTS_API_KEY: ${{ secrets.MINIMAX_TTS_API_KEY }}
+          MINIMAX_TTS_BASE_URL: ${{ vars.MINIMAX_TTS_BASE_URL }}
+          MINIMAX_TTS_MODEL: ${{ vars.MINIMAX_TTS_MODEL }}
+          MINIMAX_VOICE_DESIGN_API_KEY: ${{ secrets.MINIMAX_VOICE_DESIGN_API_KEY }}
+          MINIMAX_VOICE_DESIGN_BASE_URL: ${{ vars.MINIMAX_VOICE_DESIGN_BASE_URL }}
+          MINIMAX_VOICE_DESIGN_MODEL: ${{ vars.MINIMAX_VOICE_DESIGN_MODEL }}
           OPENAI_IMAGE_API_KEY: ${{ secrets.OPENAI_IMAGE_API_KEY }}
           OPENAI_IMAGE_BASE_URL: ${{ vars.OPENAI_IMAGE_BASE_URL }}
           OPENAI_IMAGE_MODEL: ${{ vars.OPENAI_IMAGE_MODEL }}
@@ -237,6 +245,8 @@ jobs:
             "${OPENAI_AUDIO_API_KEY}:${OPENAI_AUDIO_BASE_URL}:${OPENAI_AUDIO_MODEL}" \
             "${ELEVENLABS_AUDIO_API_KEY}:${ELEVENLABS_AUDIO_BASE_URL}:${ELEVENLABS_AUDIO_MODEL}" \
             "${MINIMAX_AUDIO_API_KEY}:${MINIMAX_AUDIO_BASE_URL}:${MINIMAX_AUDIO_MODEL}" \
+            "${MINIMAX_TTS_API_KEY}:${MINIMAX_TTS_BASE_URL}:${MINIMAX_TTS_MODEL}" \
+            "${MINIMAX_VOICE_DESIGN_API_KEY}:${MINIMAX_VOICE_DESIGN_BASE_URL}:${MINIMAX_VOICE_DESIGN_MODEL}" \
             "${OPENAI_IMAGE_API_KEY}:${OPENAI_IMAGE_BASE_URL}:${OPENAI_IMAGE_MODEL}" \
             "${OPENAI_VIDEO_API_KEY}:${OPENAI_VIDEO_BASE_URL}:${OPENAI_VIDEO_MODEL}" \
             "${ARK_IMAGE_API_KEY}:${ARK_IMAGE_BASE_URL}:${ARK_IMAGE_MODEL}" \
@@ -544,6 +554,14 @@ jobs:
           MINIMAX_AUDIO_API_KEY: ${{ secrets.MINIMAX_AUDIO_API_KEY }}
           MINIMAX_AUDIO_BASE_URL: ${{ vars.MINIMAX_AUDIO_BASE_URL }}
           MINIMAX_AUDIO_MODEL: ${{ vars.MINIMAX_AUDIO_MODEL }}
+          # MiniMax speech under the TTS names (a synonym of *_AUDIO_*), and voice design: its own key, endpoint and
+          # (an aggregator's) model name, on the same upstream account as speech.
+          MINIMAX_TTS_API_KEY: ${{ secrets.MINIMAX_TTS_API_KEY }}
+          MINIMAX_TTS_BASE_URL: ${{ vars.MINIMAX_TTS_BASE_URL }}
+          MINIMAX_TTS_MODEL: ${{ vars.MINIMAX_TTS_MODEL }}
+          MINIMAX_VOICE_DESIGN_API_KEY: ${{ secrets.MINIMAX_VOICE_DESIGN_API_KEY }}
+          MINIMAX_VOICE_DESIGN_BASE_URL: ${{ vars.MINIMAX_VOICE_DESIGN_BASE_URL }}
+          MINIMAX_VOICE_DESIGN_MODEL: ${{ vars.MINIMAX_VOICE_DESIGN_MODEL }}
           OPENAI_IMAGE_API_KEY: ${{ secrets.OPENAI_IMAGE_API_KEY }}
           OPENAI_IMAGE_BASE_URL: ${{ vars.OPENAI_IMAGE_BASE_URL }}
           OPENAI_IMAGE_MODEL: ${{ vars.OPENAI_IMAGE_MODEL }}
@@ -641,6 +659,8 @@ jobs:
             -e OPENAI_AUDIO_API_KEY -e OPENAI_AUDIO_BASE_URL -e OPENAI_AUDIO_MODEL \
             -e ELEVENLABS_AUDIO_API_KEY -e ELEVENLABS_AUDIO_BASE_URL -e ELEVENLABS_AUDIO_MODEL \
             -e MINIMAX_AUDIO_API_KEY -e MINIMAX_AUDIO_BASE_URL -e MINIMAX_AUDIO_MODEL \
+            -e MINIMAX_TTS_API_KEY -e MINIMAX_TTS_BASE_URL -e MINIMAX_TTS_MODEL \
+            -e MINIMAX_VOICE_DESIGN_API_KEY -e MINIMAX_VOICE_DESIGN_BASE_URL -e MINIMAX_VOICE_DESIGN_MODEL \
             -e OPENAI_IMAGE_API_KEY -e OPENAI_IMAGE_BASE_URL -e OPENAI_IMAGE_MODEL \
             -e OPENAI_VIDEO_API_KEY -e OPENAI_VIDEO_BASE_URL -e OPENAI_VIDEO_MODEL \
             -e ARK_IMAGE_API_KEY -e ARK_IMAGE_BASE_URL -e ARK_IMAGE_MODEL \
@@ -698,6 +718,14 @@ jobs:
           MINIMAX_AUDIO_API_KEY: ${{ secrets.MINIMAX_AUDIO_API_KEY }}
           MINIMAX_AUDIO_BASE_URL: ${{ vars.MINIMAX_AUDIO_BASE_URL }}
           MINIMAX_AUDIO_MODEL: ${{ vars.MINIMAX_AUDIO_MODEL }}
+          # MiniMax speech under the TTS names (a synonym of *_AUDIO_*), and voice design: its own key, endpoint and
+          # (an aggregator's) model name, on the same upstream account as speech.
+          MINIMAX_TTS_API_KEY: ${{ secrets.MINIMAX_TTS_API_KEY }}
+          MINIMAX_TTS_BASE_URL: ${{ vars.MINIMAX_TTS_BASE_URL }}
+          MINIMAX_TTS_MODEL: ${{ vars.MINIMAX_TTS_MODEL }}
+          MINIMAX_VOICE_DESIGN_API_KEY: ${{ secrets.MINIMAX_VOICE_DESIGN_API_KEY }}
+          MINIMAX_VOICE_DESIGN_BASE_URL: ${{ vars.MINIMAX_VOICE_DESIGN_BASE_URL }}
+          MINIMAX_VOICE_DESIGN_MODEL: ${{ vars.MINIMAX_VOICE_DESIGN_MODEL }}
           OPENAI_IMAGE_API_KEY: ${{ secrets.OPENAI_IMAGE_API_KEY }}
           OPENAI_IMAGE_BASE_URL: ${{ vars.OPENAI_IMAGE_BASE_URL }}
           OPENAI_IMAGE_MODEL: ${{ vars.OPENAI_IMAGE_MODEL }}

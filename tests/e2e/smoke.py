@@ -8,8 +8,10 @@ image, with provider credentials supplied via environment variables using the
 gateway's legacy env-var layout split by modality: an image triple
 (``*_IMAGE_API_KEY`` + ``*_IMAGE_BASE_URL`` + ``*_IMAGE_MODEL``), a video triple
 (``*_VIDEO_*``), a music triple (``*_MUSIC_*``), and a speech triple
-(``*_AUDIO_*``) per provider, plus an
-implicit front-end key of ``GATEWAY_API_KEY``.
+(``*_AUDIO_*``, or its synonym ``*_TTS_*``) per provider, plus an
+implicit front-end key of ``GATEWAY_API_KEY``. A voice-design triple
+(``*_VOICE_DESIGN_API_KEY`` + ``*_VOICE_DESIGN_BASE_URL`` + ``*_VOICE_DESIGN_MODEL``) designs a voice from a
+description, checks its preview, and speaks with it.
 
 When to run
 -----------
@@ -55,6 +57,8 @@ Configuration (env)
   E2E_MUSIC_MODEL     pin a music model id instead of the backend's *_MUSIC_MODEL
   E2E_AUDIO_MODEL     pin a speech model id instead of the backend's *_AUDIO_MODEL
   E2E_AUDIO_VOICE     configured speech preset (default "default")
+  E2E_VOICE_DESIGN_SPEAK  "0" designs a voice without speaking with it (a designed voice is billed, and kept by
+                      the provider, from its first use)
   E2E_PROMPT          override the prompt (default a deterministic string)
   E2E_LYRICS          override the music lyrics (default structured example lyrics)
   E2E_TIMEOUT         per-request timeout seconds (default 120)
@@ -152,8 +156,14 @@ PROVIDERS: list[tuple[str, str, str, str, str, str, str, str, str, str, str, str
      "ACESTEP_MUSIC_API_KEY", "ACESTEP_MUSIC_BASE_URL", "ACESTEP_MUSIC_MODEL", "gateway-music-acestep"),
 ]
 
-# Speech is distinct from song generation; the smoke never creates a voice clone.
+# Speech is distinct from song generation; the smoke never creates a voice clone. It designs a voice where a
+# provider's voice-design triple is set.
 AUDIO_PROVIDERS = ("openai", "elevenlabs", "minimax")
+VOICE_DESIGN_PROVIDERS = ("elevenlabs", "minimax")
+VOICE_DESCRIPTION = ("A calm, warm adult narrator with a gentle, steady pace and a clear, friendly tone, "
+                     "suited to documentary narration.")
+VOICE_PREVIEW = ("Welcome back. Tonight we follow the river north, to where the old mill still turns and the "
+                 "valley opens up to the sea.")
 
 BASE = os.environ.get("MM_GATEWAY", "http://127.0.0.1:8000").rstrip("/")
 TOKEN = os.environ.get("GATEWAY_API_KEY", "")
@@ -223,6 +233,22 @@ def fully_configured(envs: dict[str, str]) -> bool:
     return all(os.environ.get(v) for v in envs.values())
 
 
+def speech_prefix(backend: str) -> str | None:
+    """The fully set speech triple's prefix: ``*_AUDIO_`` or its synonym ``*_TTS_``."""
+    for kind in ("AUDIO", "TTS"):
+        prefix = f"{backend.upper()}_{kind}_"
+        if fully_configured({"api_key": prefix + "API_KEY", "base_url": prefix + "BASE_URL",
+                             "model": prefix + "MODEL"}):
+            return prefix
+    return None
+
+
+def voice_design_configured(backend: str) -> bool:
+    prefix = f"{backend.upper()}_VOICE_DESIGN_"
+    return fully_configured({"api_key": prefix + "API_KEY", "base_url": prefix + "BASE_URL",
+                             "model": prefix + "MODEL"})
+
+
 def candidates() -> list[tuple[str, str, str]]:
     """(backend_type, modality, model_id) candidates that are fully configured.
 
@@ -250,10 +276,14 @@ def candidates() -> list[tuple[str, str, str]]:
     for backend in AUDIO_PROVIDERS:
         if pinned_backend and backend != pinned_backend:
             continue
-        prefix = backend.upper() + "_AUDIO_"
-        if fully_configured({"api_key": prefix + "API_KEY", "base_url": prefix + "BASE_URL",
-                             "model": prefix + "MODEL"}):
+        prefix = speech_prefix(backend)
+        if prefix:
             add(backend, "audio", prefix + "MODEL", "", pinned_audio_model)
+        # A designed voice is made for (and then spoken by) the backend's speech model; the voice-design model is
+        # the upstream's own name for the design call, which the gateway sends for it.
+        if backend in VOICE_DESIGN_PROVIDERS and voice_design_configured(backend):
+            model = pinned_audio_model or (os.environ[prefix + "MODEL"] if prefix else "auto")
+            rows.append((backend, "voice_design", model))
 
     if pinned_backend:
         spec = next((p for p in PROVIDERS if p[0] == pinned_backend), None)
@@ -272,6 +302,10 @@ def candidates() -> list[tuple[str, str, str]]:
                 missing.extend(backend.upper() + "_AUDIO_" + suffix
                                for suffix in ("API_KEY", "BASE_URL", "MODEL")
                                if not os.environ.get(backend.upper() + "_AUDIO_" + suffix))
+            if backend in VOICE_DESIGN_PROVIDERS:
+                missing.extend(backend.upper() + "_VOICE_DESIGN_" + suffix
+                               for suffix in ("API_KEY", "BASE_URL", "MODEL")
+                               if not os.environ.get(backend.upper() + "_VOICE_DESIGN_" + suffix))
             raise ValueError(
                 f"E2E_BACKEND={pinned_backend!r} pinned but no image/video/music/audio "
                 f"triple is fully configured (missing: {', '.join(missing)})"
@@ -308,7 +342,7 @@ def choose_models(client: httpx.Client, cands: list[tuple[str, str, str]]) -> li
 
     kept: list[tuple[str, str, str]] = []
     for backend, modality, model in cands:
-        if model in served:
+        if model in served or (modality == "voice_design" and model == "auto"):
             kept.append((backend, modality, model))
         else:
             log(f"backend {backend!r} {modality} model {model!r} not in /v1/models — skipping it")
@@ -430,13 +464,61 @@ def generate_music(client: httpx.Client, model: str) -> str:
     raise RuntimeError(f"music task did not complete within {MUSIC_TIMEOUT}s (last: {str(last)[:500]})")
 
 
-def generate_audio(client: httpx.Client, model: str) -> str:
-    """Exercise speech using a configured preset and validate inline audio bytes."""
+def _inline_audio(output: dict, what: str) -> bytes:
+    uri = output.get("uri", "")
+    if not uri.startswith("data:audio/"):
+        raise RuntimeError(f"{what} is not inline audio: {uri[:60]!r}")
+    data = base64.b64decode(uri.split(",", 1)[1], validate=True)
+    if not data:
+        raise RuntimeError(f"{what} is empty")
+    return data
+
+
+def design_voice(client: httpx.Client, model: str) -> str:
+    """Design a voice from a description, check its preview, then speak with it (unless E2E_VOICE_DESIGN_SPEAK=0)."""
+    create = client.post(
+        "/v1/voices/designs", headers=auth_headers(), timeout=TIMEOUT,
+        json={"model": model, "input": [{"type": "text", "text": VOICE_DESCRIPTION}],
+              "parameters": {"name": "E2E narrator", "preview_text": VOICE_PREVIEW}},
+    )
+    if create.status_code != 202:
+        raise RuntimeError(f"POST /v1/voices/designs -> {create.status_code}: {create.text[:500]}")
+    voice_id = create.json().get("id")
+    if not voice_id or not voice_id.startswith("voice_"):
+        raise RuntimeError(f"voice design returned no voice id: {create.text[:300]}")
+    resource_url = create.headers.get("location") or f"/v1/voices/{voice_id}"
+    deadline = time.time() + TIMEOUT
+    while True:
+        response = client.get(resource_url, headers=auth_headers(), timeout=TIMEOUT)
+        if response.status_code != 200:
+            raise RuntimeError(f"GET /v1/voices/{voice_id} -> {response.status_code}: {response.text[:500]}")
+        voice = response.json()
+        if voice.get("status") == "succeeded":
+            break
+        if voice.get("status") in ("failed", "cancelled", "expired"):
+            raise RuntimeError(f"voice design {voice['status']}: {voice.get('error')}")
+        if time.time() > deadline:
+            raise RuntimeError(f"voice design did not complete within {TIMEOUT}s")
+        time.sleep(2)
+    if voice.get("kind") != "designed":
+        raise RuntimeError(f"voice design finished as kind {voice.get('kind')!r}")
+    preview = _inline_audio(voice.get("preview") or {}, "the designed voice's preview")
+    summary = f"designed {voice_id}, preview {voice['preview'].get('mime_type')} {len(preview)} bytes"
+    if os.environ.get("E2E_VOICE_DESIGN_SPEAK", "1") == "0":
+        return summary
+    spoken = generate_audio(client, voice.get("model") or model, voice=voice_id,
+                            text="This voice was designed from a description.")
+    return f"{summary}; spoke with it: {spoken}"
+
+
+def generate_audio(client: httpx.Client, model: str, *, voice: str | None = None,
+                   text: str = "The speech gateway is ready.") -> str:
+    """Exercise speech using a configured preset (or a given voice) and validate inline audio bytes."""
     create = client.post(
         "/v1/audio", headers=auth_headers(), timeout=TIMEOUT,
         json={"model": model,
-              "input": [{"type": "text", "text": "The speech gateway is ready."}],
-              "parameters": {"voice": os.environ.get("E2E_AUDIO_VOICE", "default"),
+              "input": [{"type": "text", "text": text}],
+              "parameters": {"voice": voice or os.environ.get("E2E_AUDIO_VOICE", "default"),
                              "file_format": "mp3", "delivery": "inline"}},
     )
     if create.status_code != 202:
@@ -486,6 +568,9 @@ def run_one(candidate: tuple[str, str, str]) -> tuple[str, str, str, str]:
             if modality == "audio":
                 result = generate_audio(client, model)
                 return backend, modality, model, f"speech ok: {result}"
+            if modality == "voice_design":
+                result = design_voice(client, model)
+                return backend, modality, model, f"voice design ok: {result}"
             url = generate_music(client, model)
             return backend, modality, model, f"music ok: {url}"
     except Exception as exc:  # noqa: BLE001
@@ -498,7 +583,7 @@ def main() -> int:
     if not cands:
         log(
             "no provider modality is fully configured (needs *_IMAGE_* / "
-            "*_VIDEO_* / *_MUSIC_* / *_AUDIO_* triple) and E2E_BACKEND is unset — "
+            "*_VIDEO_* / *_MUSIC_* / *_AUDIO_* (or *_TTS_*) / *_VOICE_DESIGN_* triple) and E2E_BACKEND is unset — "
             "skipping real-provider e2e"
         )
         return 0

@@ -28,7 +28,7 @@ from typing import Any
 
 from mm_gateway.billing import BudgetRejection, CostLedger
 from mm_gateway.config import KeyConfig, Settings
-from mm_gateway.core.base import AudioProvider, Provider, VoiceCloneProvider
+from mm_gateway.core.base import AudioProvider, Provider, VoiceCloneProvider, VoiceDesignProvider
 from mm_gateway.core.exceptions import GatewayError, ProviderTimeoutError, ValidationError
 from mm_gateway.models.pricing import COST_RATES_KEY, cost_from_usage, estimate_cost, video_rates
 from mm_gateway.observability.logging import get_logger
@@ -177,6 +177,7 @@ class _Planner:
             duration_seconds=self.profile.duration_seconds,
             output_count=self.profile.output_count, longest_side=self.side,
             input_characters=self.profile.prompt_chars, voice_clone=self.profile.wants_voice_clone,
+            voice_design=self.profile.wants_voice_design,
             input_image_count=self.profile.input_image_count, output_pixels=self.pixels,
         )
 
@@ -193,9 +194,15 @@ class _Planner:
             return False
         if self.profile.wants_voice_clone and not isinstance(prov, VoiceCloneProvider):
             return False
+        if self.profile.wants_voice_design and not isinstance(prov, VoiceDesignProvider):
+            return False
         if getattr(self.request, "voice_backend", None) not in (None, backend):
             return False
         if getattr(self.request, "voice_account", None) not in (None, account):
+            return False
+        # A voice its provider bound to one speech model (DashScope's target_model) speaks only through it.
+        if getattr(self.request, "voice_model", None) not in (None, model):
+            self.exclude(model, "limits", None, self.catalog.lifecycle(model, "audio"))
             return False
         if prov.audio_request_error(self.request, model):
             self.exclude(model, "limits", None, self.catalog.lifecycle(model, "audio"))
