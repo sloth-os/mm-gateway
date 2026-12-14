@@ -8,6 +8,7 @@ from mm_gateway.schemas.api import (
     AudioRequest,
     AudioTaskResponse,
     VoiceCloneRequest,
+    VoiceDesignRequest,
     VoiceResponse,
     ImageOutput,
     ImageRequest,
@@ -43,7 +44,9 @@ from mm_gateway.schemas.video import image_part as video_image_part
 from mm_gateway.schemas.video import text_part as video_text_part
 from mm_gateway.models.pricing import COST_RATES_KEY, cost_from_usage
 from mm_gateway.tasks.store import TaskRecord
-from mm_gateway.schemas.audio import UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceRequest, UnifiedVoiceTask
+from mm_gateway.schemas.audio import (
+    UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceDesignRequest, UnifiedVoiceRequest, UnifiedVoiceTask,
+)
 
 GenerationTask = UnifiedImageTask | UnifiedVideoTask | UnifiedMusicTask | UnifiedAudioTask | UnifiedVoiceTask
 
@@ -158,6 +161,12 @@ def from_voice_request(body: VoiceCloneRequest) -> UnifiedVoiceRequest:
                                parameters=body.parameters, consent=body.consent)
 
 
+def from_voice_design_request(body: VoiceDesignRequest) -> UnifiedVoiceDesignRequest:
+    return UnifiedVoiceDesignRequest(model=body.model or "auto",
+                                     description="\n".join(part.text for part in body.input),
+                                     parameters=body.parameters.model_copy(deep=True))
+
+
 def to_audio_response(task: UnifiedAudioTask, record: TaskRecord, *, self_url: str) -> AudioTaskResponse:
     usage = Usage(**task.usage.model_dump(exclude_none=True), output_count=len(task.outputs)) if task.usage else None
     return AudioTaskResponse(id=record.task_id, model=record.model, status=task.status,
@@ -167,9 +176,12 @@ def to_audio_response(task: UnifiedAudioTask, record: TaskRecord, *, self_url: s
                              links=ResourceLinks(self=self_url))
 
 
-def to_voice_response(task: UnifiedVoiceTask, record: TaskRecord, *, self_url: str) -> VoiceResponse:
+def to_voice_response(task: UnifiedVoiceTask, record: TaskRecord, *, self_url: str,
+                      preview: bool = True) -> VoiceResponse:
+    """``preview=False`` leaves the voice's sample audio out (lists stay light)."""
     usage = Usage(**task.usage.model_dump(exclude_none=True)) if task.usage else None
-    return VoiceResponse(id=record.task_id, name=task.name, model=record.model, status=task.status,
+    return VoiceResponse(id=record.task_id, kind=task.kind, name=task.name, model=record.model, status=task.status,
+                         preview=task.preview if preview else None,
                          verification_required=task.verification_required, error=_error(task),
                          usage=_with_cost(usage, task, record), metadata=record.metadata,
                          created_at=_created_at(task, record), completed_at=_completed_at(task),

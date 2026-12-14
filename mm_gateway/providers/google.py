@@ -1,4 +1,4 @@
-"""Google provider — Gemini/Imagen (image), Gemini Omni and Veo (video) and Lyria (music).
+"""Google provider — Gemini/Imagen (image), Gemini Omni and Veo (video), Lyria (music) and Gemini TTS (speech).
 
 Image and Veo video go through the ``google-genai`` SDK (``client.aio.models`` and
 ``client.aio.operations``). Music is served by the **Lyria 3** Interactions
@@ -9,6 +9,8 @@ Interactions call returns the audio inline — so, like ElevenLabs/MiniMax, we
 wrap it as a synthetic in-memory task for the gateway's uniform poll surface.
 Gemini Omni video uses the same surface as a background interaction: the create
 returns its id and the poll ``GET``s it (see :mod:`mm_gateway.providers._omni`).
+Speech (Gemini 3.8 TTS) and voice design use the Interactions and Voices APIs over the speech
+transport (see :mod:`mm_gateway.providers._speech_google`).
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ from mm_gateway.providers._lyria import (
     lyria_request_mime,
 )
 from mm_gateway.providers._omni import TASK_PREFIX, omni_body, omni_model, omni_task
+from mm_gateway.providers._speech_google import GoogleSpeechMixin
 from mm_gateway.providers._sync_image import SyncImageTaskMixin
 from mm_gateway.schemas.music import MusicUsage, UnifiedMusicRequest, UnifiedMusicTask
 from mm_gateway.schemas.video import UnifiedVideoRequest, UnifiedVideoTask
@@ -51,7 +54,8 @@ _MUSIC_TASKS: dict[str, dict[str, Any]] = {}
 _GLM_BASE = "https://generativelanguage.googleapis.com"
 
 
-class GoogleProvider(SyncImageTaskMixin, GenaiImageVideoMixin, ImageProvider, VideoProvider, MusicProvider):
+class GoogleProvider(GoogleSpeechMixin, SyncImageTaskMixin, GenaiImageVideoMixin, ImageProvider, VideoProvider,
+                     MusicProvider):
     name = "google"
     image_models: ClassVar[list[str]] = [
         "gemini-nano-banana-2.1",

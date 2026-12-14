@@ -97,6 +97,8 @@ _MODEL_ALIASES: dict[str, tuple[str, str]] = {
     "gateway-audio-fast": ("elevenlabs", "eleven_flash_v2_5"),
     "gateway-audio-minimax": ("minimax", "speech-2.8-hd"),
     "gateway-audio-azure": ("azure", "azure-tts"),
+    "gateway-audio-gemini": ("google", "gemini-3.8-flash-tts"),
+    "gateway-audio-qwen": ("dashscope", "qwen-audio-3.1-tts-flash"),
     "gateway-music-lyria": ("google", "lyria-3.5"),
     "gateway-music-vertex": ("vertex", "lyria-3-pro-preview"),
     "gateway-music-elevenlabs": ("elevenlabs", "music_v2"),

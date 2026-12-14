@@ -74,6 +74,8 @@ class ModelPrice:
     per_request: float | None = None
     per_character: float | None = None
     per_clone: float | None = None
+    # A voice designed from a description (``POST /v1/voices/designs``), complete like ``per_clone``.
+    per_design: float | None = None
     currency: str = "USD"
     as_of: str = ""
     source_urls: tuple[str, ...] = field(default=())
@@ -81,8 +83,8 @@ class ModelPrice:
     @property
     def priced(self) -> bool:
         return any(v is not None for v in (self.per_second, self.per_image, self.per_request,
-                                           self.per_character, self.per_clone, self.per_input_second,
-                                           self.per_input_image)) \
+                                           self.per_character, self.per_clone, self.per_design,
+                                           self.per_input_second, self.per_input_image)) \
             or bool(self.per_second_tiers or self.per_image_tiers or self.per_input_second_tiers)
 
     def rate_for(self, longest_side: int | None) -> float | None:
@@ -112,7 +114,7 @@ class ModelPrice:
     def to_public_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"currency": self.currency}
         for key in ("per_second", "per_input_second", "per_image", "per_input_image", "per_request",
-                    "per_character", "per_clone"):
+                    "per_character", "per_clone", "per_design"):
             value = getattr(self, key)
             if value is not None:
                 out[key] = value
@@ -131,8 +133,8 @@ class ModelPrice:
     def from_mapping(cls, raw: dict[str, Any]) -> "ModelPrice":
         """Build a price from a configuration mapping (validated, USD only)."""
         allowed = {"per_second", "per_second_tiers", "per_input_second", "per_input_second_tiers", "per_image",
-                   "per_image_tiers", "per_input_image", "per_request", "per_character", "per_clone", "currency",
-                   "as_of"}
+                   "per_image_tiers", "per_input_image", "per_request", "per_character", "per_clone", "per_design",
+                   "currency", "as_of"}
         unknown = set(raw) - allowed
         if unknown:
             raise ValueError(f"unknown price field(s): {', '.join(sorted(unknown))}")
@@ -177,6 +179,7 @@ class ModelPrice:
             per_request=amount("per_request"),
             per_character=amount("per_character"),
             per_clone=amount("per_clone"),
+            per_design=amount("per_design"),
             as_of=str(raw.get("as_of") or ""),
         )
 
@@ -248,6 +251,17 @@ _PRICES: dict[str, ModelPrice] = {
 }
 # The ctaigw aggregator's name for Seedream 5.5 (models/limits.py has the same alias).
 _PRICES["doubao-seedream-5.5"] = _PRICES["doubao-seedream-5-5-261028"]
+# MiniMax speech (pay-as-you-go): characters of synthesized text, by model tier; a rapid clone costs $1.5 and a
+# designed voice $3, both charged when the voice is first used for synthesis (preview text is billed separately at
+# speech rates). speech-01 has no published price.
+_MINIMAX_PRICING = ("https://platform.minimax.io/docs/pricing/overview",)
+for _model, _per_million in (("speech-2.8-hd", 100.0), ("speech-2.8-turbo", 60.0), ("speech-2.6-hd", 100.0),
+                             ("speech-2.6-turbo", 60.0), ("speech-02-hd", 100.0), ("speech-02-turbo", 60.0)):
+    _PRICES[_model] = ModelPrice(per_character=_per_million / 1_000_000, per_clone=1.5, per_design=3.0,
+                                 as_of="2026-12-14", source_urls=_MINIMAX_PRICING)
+# The ctaigw aggregator's names for speech-2.8 (models/limits.py has the same aliases).
+for _model in ("speech-2.8-hd", "speech-2.8-turbo"):
+    _PRICES[f"minimax-{_model}"] = _PRICES[_model]
 
 
 def builtin_prices() -> dict[str, ModelPrice]:
@@ -265,6 +279,7 @@ def estimate_cost(
     longest_side: int | None = None,
     input_characters: int | None = None,
     voice_clone: bool = False,
+    voice_design: bool = False,
     input_image_count: int = 0,
     output_pixels: int | None = None,
     input_video_seconds: float | None = None,
@@ -274,8 +289,8 @@ def estimate_cost(
     image: input images × ``per_input_image`` + outputs × the pixel tier's (else ``per_image``) price; video:
     seconds × the size tier's rate (the model's minimum duration, else 5 s, when the request leaves it open) plus
     known seconds of input video × the input rate; music: seconds × ``per_second`` (30 s by default); audio:
-    characters × ``per_character``. ``per_request`` is added to generation. Voice cloning instead requires its own
-    complete ``per_clone`` price.
+    characters × ``per_character``. ``per_request`` is added to generation. Voice cloning and voice design instead
+    require their own complete ``per_clone`` / ``per_design`` price.
     """
     if price is None or not price.priced:
         return None
@@ -285,6 +300,8 @@ def estimate_cost(
         # unknown-length speech. Never manufacture a zero estimate for either.
         if voice_clone:
             return round(price.per_clone, 6) if price.per_clone is not None else None
+        if voice_design:
+            return round(price.per_design, 6) if price.per_design is not None else None
         if price.per_character is None and price.per_request is None:
             return None
         if price.per_character is not None:

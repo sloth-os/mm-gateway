@@ -147,7 +147,7 @@ def test_new_models_pinned_against_official_docs():
     assert limits_for("MiniMax-H3-Max", "video").min_duration_seconds == 5
     assert limits_for("sd3.5-flash", "image").max_prompt_chars == 10000
     eleven_v4 = limits_for("eleven_v4", "audio")
-    assert (eleven_v4.min_speed, eleven_v4.max_speed) == (1.0, 1.0) and eleven_v4.max_prompt_chars == 10000
+    assert (eleven_v4.min_speed, eleven_v4.max_speed) == (1.0, 1.0) and eleven_v4.max_prompt_chars == 100000
     assert limits_for("music_v2_5", "music").max_duration_seconds == 600
     assert limits_for("chirp-v4-0", "music").max_prompt_chars == 5000
     assert limits_for("chirp-v5", "music").replacement == "chirp-v6"

@@ -15,7 +15,9 @@ from typing import Any, ClassVar
 from mm_gateway.schemas.image import UnifiedImageRequest, UnifiedImageTask
 from mm_gateway.schemas.music import UnifiedMusicRequest, UnifiedMusicTask
 from mm_gateway.schemas.video import UnifiedVideoRequest, UnifiedVideoTask
-from mm_gateway.schemas.audio import UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceRequest, UnifiedVoiceTask
+from mm_gateway.schemas.audio import (
+    UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceDesignRequest, UnifiedVoiceRequest, UnifiedVoiceTask,
+)
 
 
 class Provider(ABC):
@@ -113,7 +115,9 @@ class AudioProvider(Provider):
     async def get_audio_task(self, task_id: str) -> UnifiedAudioTask:
         ...
 
-    def audio_request_error(self, request: UnifiedAudioRequest | UnifiedVoiceRequest, model: str) -> str | None:
+    def audio_request_error(
+        self, request: UnifiedAudioRequest | UnifiedVoiceRequest | UnifiedVoiceDesignRequest, model: str,
+    ) -> str | None:
         """Pure preflight used by both routing and estimates; None means supported."""
         return None
 
@@ -122,11 +126,22 @@ class AudioProvider(Provider):
         return {}
 
 
-class VoiceCloneProvider(AudioProvider):
+class VoiceProvider(AudioProvider):
+    """Makes reusable voices: by cloning a recording, by design from a description, or both."""
+
+    @abstractmethod
+    async def get_voice_task(self, task_id: str) -> UnifiedVoiceTask:
+        ...
+
+
+class VoiceCloneProvider(VoiceProvider):
     @abstractmethod
     async def create_voice_task(self, request: UnifiedVoiceRequest) -> UnifiedVoiceTask:
         ...
 
+
+class VoiceDesignProvider(VoiceProvider):
     @abstractmethod
-    async def get_voice_task(self, task_id: str) -> UnifiedVoiceTask:
+    async def create_voice_design_task(self, request: UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:
+        """Accept a voice design without waiting for it."""
         ...

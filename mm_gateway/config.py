@@ -856,38 +856,57 @@ class Settings:
                 base_url=base_url, tags=[], extra=extra,
                 credentials=creds,
             ))
-        for speech_type in ("openai", "elevenlabs", "minimax", "azure"):
+        for speech_type in ("openai", "elevenlabs", "minimax", "azure", "google", "dashscope"):
             prefix = speech_type.upper()
-            speech_key = _env(f"{prefix}_AUDIO_API_KEY")
-            speech_creds = _credential_list(_env(f"{prefix}_AUDIO_API_KEYS"))
+
+            def audio_env(name: str, prefix: str = prefix) -> str | None:
+                # <PROVIDER>_TTS_* is a synonym of <PROVIDER>_AUDIO_* (the AUDIO spelling wins).
+                return _env(f"{prefix}_AUDIO_{name}") or _env(f"{prefix}_TTS_{name}")
+
+            speech_key = audio_env("API_KEY")
+            speech_creds = _credential_list(audio_env("API_KEYS"))
             if speech_type == "azure" and not speech_key and not speech_creds:
                 speech_key = _env("AZURE_API_KEY") or _env("SPEECH_KEY")
                 speech_creds = _credential_list(_env("AZURE_API_KEYS"))
             if not speech_key and speech_creds:
                 speech_key = _cred_api_key(speech_creds[0])
-            speech_model = _env(f"{prefix}_AUDIO_MODEL")
-            speech_extra = {"audio_only": True}
+            # Voice design may have its own endpoint, key and (an aggregator's) model name; the key must reach the
+            # same upstream account as speech, which speaks the designed voices. A design key alone makes the
+            # backend.
+            design_key = _env(f"{prefix}_VOICE_DESIGN_API_KEY")
+            design_extra = {name: value for name, value in (
+                ("voice_design_base_url", _env(f"{prefix}_VOICE_DESIGN_BASE_URL")),
+                ("voice_design_model", _env(f"{prefix}_VOICE_DESIGN_MODEL")),
+            ) if value}
+            speech_base = audio_env("BASE_URL")
+            if not speech_key and not speech_creds and design_key:
+                speech_key, speech_base = design_key, speech_base or design_extra.get("voice_design_base_url")
+            elif design_key and design_key != speech_key:
+                design_extra["voice_design_api_key"] = design_key
+            speech_model = audio_env("MODEL")
+            speech_extra = {"audio_only": True, **design_extra}
             if speech_type == "azure":
                 region = _env("AZURE_AUDIO_REGION") or _env("AZURE_REGION") or _env("SPEECH_REGION")
                 if region:
                     speech_extra["region"] = region
             if speech_model:
                 speech_extra["audio_model"] = speech_model
-            _with_outbound_proxy(speech_extra, _env(f"{prefix}_AUDIO_OUTBOUND_PROXY") or _env(f"{prefix}_OUTBOUND_PROXY"))
+            _with_outbound_proxy(speech_extra, audio_env("OUTBOUND_PROXY") or _env(f"{prefix}_OUTBOUND_PROXY"))
             if speech_key:
                 backends.append(BackendConfig(
                     name=f"{speech_type}-audio", type=speech_type, api_key=speech_key,
-                    base_url=_env(f"{prefix}_AUDIO_BASE_URL") or _env(f"{prefix}_BASE_URL")
+                    base_url=speech_base or _env(f"{prefix}_BASE_URL")
                              or (_env("SPEECH_ENDPOINT") if speech_type == "azure" else None),
                     extra=speech_extra, credentials=speech_creds,
                 ))
             elif not speech_creds:
                 for existing in backends:
                     if existing.type == speech_type:
+                        existing.extra.update(design_extra)
                         if speech_model:
                             existing.extra["audio_model"] = speech_model
-                        if _env(f"{prefix}_AUDIO_BASE_URL"):
-                            existing.extra["audio_base_url"] = _env(f"{prefix}_AUDIO_BASE_URL")
+                        if speech_base:
+                            existing.extra["audio_base_url"] = speech_base
         # General pass-through proxy from PROXY_API_KEY. The Gemini Live (AI
         # Studio) WebSocket API is a raw upstream the generation contract does
         # not translate, so it fronts the general /proxy/<domain>/ surface. The

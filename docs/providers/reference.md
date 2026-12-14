@@ -46,6 +46,14 @@ any explicit proxy — HTTP or SOCKS — through `aiohttp-socks`. See the README
 
 ## google-genai — `google-genai` v2.19.0
 
+- **Speech and voice design** (Gemini 3.8 TTS: `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`; alias
+  `gateway-audio-gemini`) use the speech REST transport with `x-goog-api-key`: `POST /v1beta/interactions` with the
+  transcript as a `user_input` text block, `instructions` as its `speech_metadata` style, `response_format`
+  (`audio/wav`, or `audio/l16` for PCM, at 8/16/24 kHz) and `generation_config.speech_config` (`voice`, `language`);
+  the last `steps[].content[]` audio block becomes an inline WAV or PCM output. Voice design is
+  `POST /v1beta/voices` (`store: true`, a `prompted` voice with `display_name`, `prompted.input` and optional
+  `language_code`); the stored `voice_...` id and WAV `sample_audio` become the voice and its preview. Env
+  `GOOGLE_AUDIO_*` (or `GOOGLE_TTS_*`). See [speech research and mappings](../design/audio.md).
 - **Client**: `from google import genai; client = genai.Client(api_key=)` (env `GOOGLE_API_KEY`/`GEMINI_API_KEY`). Async via `client.aio.models.*`.
 - **Sync vs async URL**: two `genai.Client` instances — image (Imagen /
   generate_content) on `base_url` (the `GOOGLE_IMAGE_BASE_URL` sync endpoint)
@@ -238,6 +246,17 @@ differs.
 
 ## dashscope — `dashscope` v1.26.5 (env `DASHSCOPE_API_KEY`)
 
+- **Speech and voice design** (Qwen-Audio-TTS 3.1/3.0 plus and flash, CosyVoice 3.5/3 plus and flash; alias
+  `gateway-audio-qwen`) use the speech REST transport on the backend's `.../api/v1` endpoint (a bare host gets
+  `/api/v1`): `POST services/audio/tts/SpeechSynthesizer` with `model` and every control in `input` (`text`, `voice`,
+  `format`, `sample_rate`, `bit_rate` for Opus, `rate`, `seed`, one `language_hints` code, `instruction`). The answer
+  is a 24-hour audio URL: remote delivery returns it, inline delivery downloads it without credentials. The
+  built-in `default` preset is a Qwen-Audio-TTS 3.1 voice (`longanhuan_v3.1`); other models need a designed voice
+  or an operator preset. Voice design is `POST services/audio/tts/customization` (`model: voice-enrollment`,
+  `action: create_voice`, `target_model`, `voice_prompt`, `preview_text`, `prefix: gateway`); the voice is bound
+  to its target model, so speech with it routes only there. Env `DASHSCOPE_AUDIO_*` (or `DASHSCOPE_TTS_*`). See
+  [speech research and mappings](../design/audio.md).
+
 - **Image (Wanx/Qwen-Image)**: native async task path first —
   `AioImageSynthesis.async_call(model, prompt, n, size="W*H", seed, negative_prompt)` →
   task, then `AioImageSynthesis.wait(task_id)` blocks until
@@ -345,6 +364,9 @@ differs.
   and multipart `/v1/voices/add`. Gateway presets map to private native ids;
   clones retain credential affinity and background verification state. Neutral
   formats/rates/bitrates become encoding strings; WAV wraps PCM samples.
+  **Voice Design** is `POST /v1/text-to-voice/design` (`voice_description`, `model_id` `eleven_ttv_v3` for Eleven
+  v3/v4 targets else `eleven_multilingual_ttv_v2`, `text` or `auto_generate_text`), then `POST /v1/text-to-voice`
+  with the first preview's `generated_voice_id`; that preview becomes the voice's preview.
   See [speech research and mappings](../design/audio.md).
 
 - **Client**: `from elevenlabs import AsyncElevenLabs; AsyncElevenLabs(api_key=, base_url=|None, timeout=240.0)` (env `ELEVENLABS_MUSIC_API_KEY`/`ELEVENLABS_MUSIC_BASE_URL`, legacy `ELEVENLABS_API_KEY`/`ELEVENLABS_BASE_URL`). Required: `backend.api_key` else `ProviderNotConfiguredError("elevenlabs")`. No default base_url — `None` falls back to the SDK default.
@@ -366,10 +388,16 @@ differs.
 
 ## minimax — REST over `https://api.minimax.io`
 
-- **Speech and voice cloning** use `/v1/t2a_v2`, `/v1/files/upload` and
-  `/v1/voice_clone`. Speech normalizes completed hex bytes or a temporary URL;
-  cloning uploads a sample before creating a private native voice id, without
-  requesting a preview synthesis. See [speech research and mappings](../design/audio.md).
+- **Speech, voice cloning and voice design** use `/v1/t2a_v2`, `/v1/files/upload`, `/v1/voice_clone` and
+  `/v1/voice_design` (an endpoint configured as `.../v1` keeps one `/v1`). Speech normalizes completed hex bytes or
+  a temporary URL. Cloning uploads the sample (purpose `voice_clone`) and any prompt clip (purpose `prompt_audio`,
+  sent as `clone_prompt` with its transcript) before creating a private native voice id; a sample transcript
+  becomes `text_validation`, `preview_text` becomes `text` + `model` (the `demo_audio` URL is the voice's preview),
+  and `normalize_volume` / `language` become `need_volume_normalization` / `language_boost`. Voice design sends
+  `prompt` and `preview_text` (plus `model` when `extra.voice_design_model` names an aggregator's) to the design
+  endpoint and key (`extra.voice_design_base_url` / `voice_design_api_key`, else speech's); the hex `trial_audio`
+  is the preview. Env `MINIMAX_AUDIO_*` (or `MINIMAX_TTS_*`) and `MINIMAX_VOICE_DESIGN_*`.
+  See [speech research and mappings](../design/audio.md).
 
 - **Client**: two `httpx.AsyncClient`s (timeout 300, headers `{Authorization: Bearer {api_key}, Content-Type: application/json}`). The music client (`_client`) uses `backend.base_url or "https://api.minimax.io"` (env `MINIMAX_MUSIC_API_KEY`/`MINIMAX_MUSIC_BASE_URL`, legacy `MINIMAX_API_KEY`/`MINIMAX_BASE_URL`); the video client (`_client_video`) uses `backend.extra["video_base_url"]` when it differs (env `MINIMAX_VIDEO_API_KEY`/`MINIMAX_VIDEO_BASE_URL`), else collapses onto the music client. The real `api.minimax.io` serves both at one host. Required: `backend.api_key` else `ProviderNotConfiguredError("minimax")`.
 - **Music**: `POST /v1/music_generation` (synchronous — a single blocking call returns `data.status` 1 = in progress or 2 = completed with audio inline). No job id; the adapter mints a synthetic in-memory task (id `mm-{uuid4.hex}`) and runs the POST on the first poll — `pending -> running -> succeeded`/`failed`. A `data.status` of 1 leaves the task `running` so a later poll re-issues the call.

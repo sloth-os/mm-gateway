@@ -30,7 +30,9 @@ from mm_gateway.auto_mode import (
 )
 from mm_gateway.billing import CostLedger
 from mm_gateway.config import KeyConfig
-from mm_gateway.core.base import AudioProvider, ImageProvider, MusicProvider, VideoProvider, VoiceCloneProvider
+from mm_gateway.core.base import (
+    AudioProvider, ImageProvider, MusicProvider, VideoProvider, VoiceCloneProvider, VoiceDesignProvider, VoiceProvider,
+)
 from mm_gateway.core.exceptions import GatewayError, TaskNotFoundError, ValidationError
 from mm_gateway.best_effort import Adjustment, adapt_request
 from mm_gateway.observability.logging import get_logger
@@ -39,7 +41,9 @@ from mm_gateway.registry import Registry
 from mm_gateway.schemas.image import UnifiedImageRequest, UnifiedImageTask
 from mm_gateway.schemas.music import UnifiedMusicRequest, UnifiedMusicTask
 from mm_gateway.schemas.video import UnifiedVideoRequest, UnifiedVideoTask
-from mm_gateway.schemas.audio import UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceRequest, UnifiedVoiceTask
+from mm_gateway.schemas.audio import (
+    UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceDesignRequest, UnifiedVoiceRequest, UnifiedVoiceTask,
+)
 from mm_gateway.tasks.store import TaskStore
 from mm_gateway.tasks.supervisor import AsyncTaskSupervisor
 
@@ -314,15 +318,28 @@ class MusicService(_GenerationService[UnifiedMusicTask]):
 
 
 class VoiceService(_GenerationService[UnifiedVoiceTask]):
-    # Clone selection uses the audio model catalogue, with a distinct profile.
-    modality = "audio"
-    provider_type = VoiceCloneProvider
+    """Reusable voices, cloned from a recording or designed from a description.
 
-    async def _create_task(self, provider: VoiceCloneProvider, request: UnifiedVoiceRequest, *,
-                           sync: bool) -> UnifiedVoiceTask:
+    Selection uses the audio model catalogue, with a distinct profile (``wants_voice_clone`` /
+    ``wants_voice_design``); the planner only offers backends with the capability the request needs.
+    """
+
+    modality = "audio"
+    provider_type = VoiceProvider
+
+    async def _create_task(self, provider: VoiceProvider, request: UnifiedVoiceRequest | UnifiedVoiceDesignRequest,
+                           *, sync: bool) -> UnifiedVoiceTask:
+        if isinstance(request, UnifiedVoiceDesignRequest):
+            if not isinstance(provider, VoiceDesignProvider):
+                raise GatewayError(f"Backend '{provider.name}' does not design voices.",
+                                   code="unsupported_feature", status_code=400)
+            return await provider.create_voice_design_task(request)
+        if not isinstance(provider, VoiceCloneProvider):
+            raise GatewayError(f"Backend '{provider.name}' does not clone voices.",
+                               code="unsupported_feature", status_code=400)
         return await provider.create_voice_task(request)
 
-    async def _get_task(self, provider: VoiceCloneProvider, task_id: str) -> UnifiedVoiceTask:
+    async def _get_task(self, provider: VoiceProvider, task_id: str) -> UnifiedVoiceTask:
         return await provider.get_voice_task(task_id)
 
 
@@ -353,7 +370,8 @@ class AudioService(_GenerationService[UnifiedAudioTask]):
                                    code="voice_not_ready", status_code=409)
             return request.model_copy(update={"native_voice_id": voice.native_voice_id,
                                                "voice_backend": record.provider,
-                                               "voice_account": voice.account_id})
+                                               "voice_account": voice.account_id,
+                                               "voice_model": voice.voice_model})
         usable = self.registry.usable_for_modality(key, "audio")
         if not any(voice_id in prov.voice_presets() for name in usable
                    for _, prov in self.registry.accounts_of(name)):

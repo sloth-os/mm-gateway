@@ -48,6 +48,8 @@ EXPECTED_PATHS = {
     "/v1/voices",
     "/v1/voices/{voice_id}",
     "/v1/voices/estimate",
+    "/v1/voices/designs",
+    "/v1/voices/designs/estimate",
     # Auto mode's cost control (docs/design/auto-mode.md).
     "/v1/images/estimate",
     "/v1/videos/estimate",

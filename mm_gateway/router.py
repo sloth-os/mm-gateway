@@ -28,7 +28,7 @@ from mm_gateway.models.limits import ModelLimits
 from mm_gateway.schemas.image import UnifiedImageRequest
 from mm_gateway.schemas.music import UnifiedMusicRequest
 from mm_gateway.schemas.video import UnifiedVideoRequest
-from mm_gateway.schemas.audio import UnifiedAudioRequest, UnifiedVoiceRequest
+from mm_gateway.schemas.audio import UnifiedAudioRequest, UnifiedVoiceDesignRequest, UnifiedVoiceRequest
 
 _TEXT = "text"
 _IMAGE = "image"
@@ -69,6 +69,8 @@ class RequestProfile:
     fps: int | None = None
     sample_rate_hz: int | None = None
     wants_voice_clone: bool = False
+    # A voice made from a description (``POST /v1/voices/designs``).
+    wants_voice_design: bool = False
     input_audio_count: int = 0
     file_format: str | None = None
     speed: float | None = None
@@ -180,8 +182,11 @@ def _music_profile(request: UnifiedMusicRequest) -> RequestProfile:
 def profile_for(request: Any) -> RequestProfile:
     """Build the router input profile for media generation or voice cloning."""
     if isinstance(request, UnifiedVoiceRequest):
+        # A prompt clip steers the clone; only the speaker's recordings count against the sample ceiling.
         return RequestProfile(modality="audio", input_modalities={_AUDIO},
-                              wants_voice_clone=True, input_audio_count=len(request.samples))
+                              wants_voice_clone=True, input_audio_count=len(request.sample_parts()))
+    if isinstance(request, UnifiedVoiceDesignRequest):
+        return RequestProfile(modality="audio", input_modalities={_TEXT}, wants_voice_design=True)
     if isinstance(request, UnifiedAudioRequest):
         params = request.parameters
         return RequestProfile(modality="audio", input_modalities={_TEXT},
@@ -234,6 +239,9 @@ def _fits(profile: RequestProfile, limits: ModelLimits) -> tuple[bool, int]:
             return False, 0
         # Speech text/output limits do not constrain a clone's input recordings.
         return True, 1
+    if profile.wants_voice_design:
+        # A description is not speech: the adapter's own preflight checks its length and preview text.
+        return (True, 1) if limits.supports_voice_design is True else (False, 0)
     if profile.file_format and limits.supported_file_formats and profile.file_format not in limits.supported_file_formats:
         return False, 0
     if profile.wants_instructions and limits.supports_instructions is False:

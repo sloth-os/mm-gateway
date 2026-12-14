@@ -582,7 +582,8 @@ def _install_openapi_customization(app: FastAPI) -> None:
                     error_codes = ["400", "401", "403", "404", "422", "502", "503", "504"]
                     if path.startswith("/v1/management"):
                         error_codes = ["401", "404", "422", "503"]
-                    if method == "post" and path in {"/v1/images", "/v1/videos", "/v1/music", "/v1/audio", "/v1/voices"}:
+                    if method == "post" and path in {"/v1/images", "/v1/videos", "/v1/music", "/v1/audio", "/v1/voices",
+                                                     "/v1/voices/designs"}:
                         error_codes.append("409")
                     for code in error_codes:
                         resp = responses.setdefault(

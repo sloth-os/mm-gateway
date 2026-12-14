@@ -1,6 +1,6 @@
 """Cost estimates and usage (docs/design/auto-mode.md#prices-and-estimates).
 
-``POST /v1/{images,videos,music,audio,voices}/estimate`` takes the same body as the create
+``POST /v1/{images,videos,music,audio,voices,voices/designs}/estimate`` takes the same body as the create
 call and runs auto mode's planning stages without creating a task: which model
 a create would try first, what it would cost, and why other candidates are not
 admissible. ``GET /v1/usage`` reports the authenticated key's spend,
@@ -25,11 +25,12 @@ from mm_gateway.schemas.api import (
     VideoRequest,
     AudioRequest,
     VoiceCloneRequest,
+    VoiceDesignRequest,
 )
 from mm_gateway.server.auth import get_api_key
 from mm_gateway.server.routes._resources import render_conditional_json
 from mm_gateway.translators.rest import from_image_request, from_music_request, from_video_request
-from mm_gateway.translators.rest import from_audio_request, from_voice_request
+from mm_gateway.translators.rest import from_audio_request, from_voice_design_request, from_voice_request
 
 router = APIRouter()
 
@@ -65,6 +66,13 @@ async def estimate_audio(request: Request, body: Annotated[AudioRequest, Body()]
 async def estimate_voice(request: Request, body: Annotated[VoiceCloneRequest, Body()],
                          key: Annotated[KeyConfig, Depends(get_api_key)]):
     return await _estimate(request, from_voice_request(body), body.routing, key, "audio")
+
+
+@router.post("/v1/voices/designs/estimate", name="estimate_voice_design", operation_id="estimateVoiceDesign",
+             summary="Estimate voice design", tags=["audio"], **_ESTIMATE)
+async def estimate_voice_design(request: Request, body: Annotated[VoiceDesignRequest, Body()],
+                                key: Annotated[KeyConfig, Depends(get_api_key)]):
+    return await _estimate(request, from_voice_design_request(body), body.routing, key, "audio")
 
 
 @router.post("/v1/images/estimate", name="estimate_image", operation_id="estimateImage",

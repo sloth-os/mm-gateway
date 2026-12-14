@@ -1,14 +1,15 @@
-"""ElevenLabs text-to-speech and Instant Voice Cloning."""
+"""ElevenLabs text-to-speech, Instant Voice Cloning and Voice Design."""
 
 from __future__ import annotations
 
+import base64
 import io
 import wave
 from urllib.parse import quote
 
-from mm_gateway.providers._speech import SpeechTaskMixin, inline_audio
+from mm_gateway.providers._speech import CreatedVoice, SpeechDesignMixin, SpeechTaskMixin, inline_audio, preview_audio
 from mm_gateway.providers._speech_media import load_voice_sample
-from mm_gateway.schemas.audio import AudioUsage, UnifiedAudioRequest, UnifiedVoiceRequest
+from mm_gateway.schemas.audio import AudioUsage, UnifiedAudioRequest, UnifiedVoiceDesignRequest, UnifiedVoiceRequest
 
 _FORMATS = {
     "mp3_22050_32", "mp3_24000_48", "mp3_44100_32", "mp3_44100_64", "mp3_44100_96",
@@ -18,7 +19,15 @@ _FORMATS = {
 }
 
 
-class ElevenLabsSpeechMixin(SpeechTaskMixin):
+# Voice Design (POST /v1/text-to-voice/design): the voice-design model of the speech model's generation.
+_TTV_V3_TARGETS = {"eleven_v3", "eleven_v4", "eleven_v4_turbo"}
+
+
+def _design_model(speech_model: str) -> str:
+    return "eleven_ttv_v3" if speech_model in _TTV_V3_TARGETS else "eleven_multilingual_ttv_v2"
+
+
+class ElevenLabsSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
     audio_models = ["eleven_multilingual_v2", "eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_v3",
                     "eleven_v4", "eleven_v4_turbo"]
     default_voice = "JBFqnCBsd6RMkjVDRZzb"
@@ -33,9 +42,23 @@ class ElevenLabsSpeechMixin(SpeechTaskMixin):
         return (f"{codec}_{rate}" if codec == "pcm" else f"{codec}_{rate}_{bitrate}"), rate
 
     def audio_request_error(self, request, model):
+        if isinstance(request, UnifiedVoiceDesignRequest):
+            p = request.parameters
+            if not 20 <= len(request.description) <= 1000:
+                return "This voice design model needs a description of 20 to 1,000 characters."
+            if p.preview_text is not None and not 100 <= len(p.preview_text) <= 1000:
+                return "This voice design model reads a preview of 100 to 1,000 characters, or writes its own."
+            if p.language is not None:
+                return "This voice design model takes the language from the description."
+            return None
         if isinstance(request, UnifiedVoiceRequest):
+            p = request.parameters
             if request.consent.recording_uri:
                 return "This cloning model does not accept a separate consent recording."
+            if request.prompt_part() or any(part.transcript for part in request.samples):
+                return "This cloning model takes recordings without a prompt clip or transcripts."
+            if p.normalize_volume is not None or p.language is not None or p.preview_text is not None:
+                return "This cloning model does not support volume normalization, a language or a preview."
             return None
         p = request.parameters
         if not request.native_voice_id and p.voice not in self.voice_presets():
@@ -105,3 +128,27 @@ class ElevenLabsSpeechMixin(SpeechTaskMixin):
         verification = result.get("voice_verification") or {}
         # Absence of a verification observation must not unlock a gated clone.
         return not (verification.get("is_verified") is True or verification.get("requires_verification") is False)
+
+    async def _design(self, request: UnifiedVoiceDesignRequest) -> CreatedVoice:
+        p = request.parameters
+        body = {"voice_description": request.description, "model_id": _design_model(request.model)}
+        if p.preview_text:
+            body["text"] = p.preview_text
+        else:
+            body["auto_generate_text"] = True
+        designed = (await self._speech_request("v1/text-to-voice/design", json=body)).json()
+        previews = designed.get("previews") or []
+        if not previews or not previews[0].get("generated_voice_id"):
+            raise ValueError("ElevenLabs designed no voice")
+        # Each design offers several previews; the first is the one saved as the voice.
+        chosen = previews[0]
+        created = (await self._speech_request("v1/text-to-voice", json={
+            "voice_name": p.name, "voice_description": request.description,
+            "generated_voice_id": chosen["generated_voice_id"],
+        })).json()
+        audio = base64.b64decode(chosen.get("audio_base_64") or "", validate=True)
+        preview = preview_audio(audio, chosen.get("media_type"),
+                                duration_seconds=chosen.get("duration_secs")) if audio else None
+        # Voice Design is billed by the characters of its preview text, once for all previews.
+        return CreatedVoice(created.get("voice_id"), preview=preview,
+                            usage=AudioUsage(input_characters=len(designed.get("text") or p.preview_text or "")))
