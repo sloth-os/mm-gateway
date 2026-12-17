@@ -1433,6 +1433,40 @@ for _model, _note in (
     _LIMITS[_model] = replace(_dashscope_speech, notes=_note + _dashscope_speech.notes)
 
 
+# Fish Audio (checked 2026-12-14), through the official SDK: POST /v1/tts with the model in a header, voice models made
+# from recordings (POST /model) and voice design (voice-design-1). A voice model speaks with every speech model. No
+# text limit is published; delivery directions are written in [brackets] in the text (s1: a fixed set of (parenthesis)
+# tags), so there is no separate instructions field.
+_FISH_SPEECH_DOCS = ("https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech",
+                     "https://docs.fish.audio/api-reference/endpoint/model/create-model",
+                     "https://docs.fish.audio/api-reference/endpoint/openapi-v1/voice-design",
+                     "https://docs.fish.audio/developer-guide/models-pricing/models-overview")
+_fish_speech = ModelLimits(
+    modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=True, max_voice_samples=20,
+    supports_voice_design=True, supports_instructions=False, min_speed=0.5, max_speed=2,
+    supported_file_formats=("mp3", "wav", "pcm", "opus"),
+    supported_sample_rates=(8000, 16000, 24000, 32000, 44100, 48000),
+    source_urls=_FISH_SPEECH_DOCS,
+    notes="MP3 at 32/44.1 kHz (64/128/192 kbps), WAV or PCM at 8-44.1 kHz (16-bit mono), Opus at 48 kHz. Cloning "
+          "makes a private voice model from up to 20 WAV/MP3/M4A/Opus recordings (transcripts optional); voice design "
+          "takes a description of up to 2,000 characters and up to 150 characters of preview text.",
+)
+for _model, _note in (
+    ("s3-pro", "S3 Pro, Fish Audio's recommended model: 68 languages, [bracket] directions, paired tags such as "
+               "<whisper>, multi-speaker <|speaker:N|> dialogue. "),
+    ("s3-pro-free", "S3 Pro at $0 under fair-use limits, for testing and prototyping (no latency \"low\"); served when "
+                    "configured. "),
+    ("drama-3", "Drama 3: performances directed line by line in plain language, with sounds, pauses and paired tags. "),
+    ("s2.1-pro", "S2.1-Pro (legacy): 83 languages, [bracket] directions, multi-speaker dialogue. "),
+    ("s2-pro", "S2-Pro (legacy, open-source): 80+ languages, [bracket] directions, multi-speaker dialogue. "),
+):
+    _LIMITS[_model] = replace(_fish_speech, notes=_note + _fish_speech.notes)
+# S1 was deprecated on 2026-10-08 and retires on 2026-12-31; after that Fish Audio serves s1 requests with s3-pro.
+_LIMITS["s1"] = replace(_fish_speech, deprecated_on="2026-10-08", retired_on="2026-12-31", replacement="s3-pro",
+    notes="S1: 13 languages, (parenthesis) emotion tags, no multi-speaker dialogue. " + _fish_speech.notes,
+    source_urls=(*_FISH_SPEECH_DOCS, "https://docs.fish.audio/developer-guide/models-pricing/deprecations"))
+
+
 def limits_for(model: str, modality: str) -> ModelLimits:
     """Return the limits catalogue entry for ``model``.
 

@@ -386,6 +386,32 @@ differs.
 - **Configuration**: environment `AZURE_AUDIO_API_KEY` / `AZURE_AUDIO_REGION` (also `SPEECH_KEY` / `SPEECH_REGION`); a custom SDK endpoint uses `AZURE_AUDIO_BASE_URL` / `SPEECH_ENDPOINT`. Optional deployed custom-voice `extra.endpoint_id` and `extra.language` are applied to the SDK config. Named credential accounts inherit/override region and endpoint. HTTP proxies use `SpeechConfig.set_proxy` on Linux/Windows; SOCKS and HTTPS proxy URLs are rejected.
 - **Errors and capabilities**: missing key or region/endpoint skips the backend; canceled/incomplete results, empty bytes and SDK exceptions become cached failed speech tasks. Gateway cloning, separate instructions, seeds, remote delivery and unsupported encoding combinations are excluded before a paid operation. See [speech research and mappings](../design/audio.md) for official sources and format details.
 
+## fish — official `fish-audio-sdk` (`fishaudio`) v1.16.0
+
+- **Client**: one `fishaudio.AsyncFishAudio(api_key=..., base_url=..., httpx_client=...)` per account, built from the
+  gateway's own `httpx.AsyncClient` (240 s timeout, the backend's outbound proxy and the request/response logging
+  hooks). `base_url` is the API root, `https://api.fish.audio` by default (`extra.audio_base_url` or `base_url`).
+- **Speech** (`s3-pro`, `drama-3`, `s2.1-pro`, `s2-pro`, the deprecated `s1`; `s3-pro-free` when configured; alias
+  `gateway-audio-fish`): `tts.convert(text, reference_id, speed, language, config=TTSConfig(format, sample_rate,
+  mp3_bitrate | opus_bitrate, latency), model)`, which the SDK sends once as MessagePack to `POST /v1/tts` with the
+  model in the `model` header. `default` sends no `reference_id` (the model's own voice); `extra.voice_presets` map
+  gateway voices to Fish voice model ids, and owned voices are voice model ids. Output is inline MP3, WAV, PCM or
+  Opus with its sample rate, one channel and, for WAV/PCM, its duration; usage carries the input characters.
+- **Voice cloning**: `voices.create(title, voices=[...], texts, description, enhance_audio_quality, visibility=
+  "private")` (`POST /model`, multipart). A model not yet `trained` keeps the clone running while the monitor reads
+  `voices.get` (`GET /model/{id}`); `failed`, or ten minutes untrained, fails it.
+- **Voice design**: `AsyncFishAudio.request("POST", "/v1/voice-design")` with the `model: voice-design-1` header
+  (`extra.voice_design_model` overrides it) and `{"instruction", "n": 1, "reference_text", "language"}`; the
+  candidate's WAV is saved with `voices.create` (transcript, `enhance_audio_quality=False`, its `signature` as
+  `voice_design_signatures` when present) and returned as the preview. `extra.voice_design_api_key` /
+  `voice_design_base_url` give both design calls their own client.
+- **Configuration**: environment `FISH_AUDIO_*` (or `FISH_TTS_*`, else the SDK's `FISH_API_KEY`/`FISH_API_KEYS`)
+  creates `fish-audio`; `FISH_VOICE_DESIGN_*` as for other providers. `extra.latency` is `normal`, `balanced` or
+  `low`. See [speech research and mappings](../design/audio.md).
+- **Errors**: SDK errors (`APIError` subclasses by status, `APIConnectionError`) fail the task once; synthesis and
+  voice creation are never sent again. Instructions, seeds, remote delivery, prompt clips and encodings outside the
+  documented ones are refused before any call.
+
 ## minimax — REST over `https://api.minimax.io`
 
 - **Speech, voice cloning and voice design** use `/v1/t2a_v2`, `/v1/files/upload`, `/v1/voice_clone` and

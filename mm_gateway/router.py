@@ -44,6 +44,8 @@ class RequestProfile:
     modality: str
     input_modalities: set[str] = field(default_factory=set)
     prompt_chars: int = 0
+    # Speech: the UTF-8 size of the text, which some providers bill by (``per_utf8_byte``).
+    prompt_bytes: int = 0
     # Image / video role flags.
     wants_image_input: bool = False
     wants_first_frame: bool = False
@@ -190,7 +192,8 @@ def profile_for(request: Any) -> RequestProfile:
     if isinstance(request, UnifiedAudioRequest):
         params = request.parameters
         return RequestProfile(modality="audio", input_modalities={_TEXT},
-                              prompt_chars=len(request.text), file_format=params.file_format,
+                              prompt_chars=len(request.text), prompt_bytes=len(request.text.encode("utf-8")),
+                              file_format=params.file_format,
                               sample_rate_hz=params.sample_rate_hz, speed=params.speed,
                               wants_instructions=bool(params.instructions))
     if isinstance(request, UnifiedImageRequest):

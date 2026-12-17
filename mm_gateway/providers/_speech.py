@@ -8,7 +8,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -68,6 +68,9 @@ class CreatedVoice:
     usage: AudioUsage | None = None
     # The one speech model the voice works with, when the provider binds it to one.
     voice_model: str | None = None
+    # False while the provider still prepares the voice it accepted (Fish Audio trains a new voice model): the task
+    # stays running and the background monitor observes ``_voice_state`` until the voice is ready or has failed.
+    ready: bool = True
 
 
 class SpeechAudioTaskMixin(AudioProvider):
@@ -139,6 +142,10 @@ class SpeechAudioTaskMixin(AudioProvider):
         self._state()[task.task_id] = {"request": request.model_copy(deep=True), "task": task, "lock": asyncio.Lock()}
         return task.model_copy(deep=True)
 
+    @staticmethod
+    def _voice_error(task: UnifiedVoiceTask) -> str:
+        return "Voice design failed." if task.kind == "designed" else "Voice cloning failed."
+
     async def _make_voice(self, request: UnifiedVoiceRequest | UnifiedVoiceDesignRequest) -> CreatedVoice:
         made = await (self._design(request) if isinstance(request, UnifiedVoiceDesignRequest)
                       else self._clone(request))
@@ -151,6 +158,19 @@ class SpeechAudioTaskMixin(AudioProvider):
         async with record["lock"]:
             task = record["task"]
             if task.status in {"succeeded", "failed"}:
+                return task.model_copy(deep=True)
+            if isinstance(task, UnifiedVoiceTask) and task.native_voice_id and "ready_by" in record:
+                # The voice exists upstream: observe its preparation, never make it again.
+                state = await self._voice_state(task.native_voice_id)
+                if state == "ready":
+                    record.pop("ready_by")
+                    if not task.verification_required:
+                        task.status = "succeeded"
+                elif state == "failed" or time.monotonic() > record["ready_by"]:
+                    log.warning("voice_preparation_failed", provider=self.name, task_id=task_id, state=state)
+                    task.status, task.error = "failed", self._voice_error(task)
+                if task.status in {"succeeded", "failed"}:
+                    task.completed_at = int(time.time())
                 return task.model_copy(deep=True)
             if isinstance(task, UnifiedVoiceTask) and task.native_voice_id and task.verification_required:
                 task.verification_required = await self._verification_required(task.native_voice_id)
@@ -172,14 +192,17 @@ class SpeechAudioTaskMixin(AudioProvider):
                     task.preview, task.voice_model = made.preview, made.voice_model
                     if made.usage is not None:
                         task.usage = made.usage
-                task.status = "running" if isinstance(task, UnifiedVoiceTask) and task.verification_required else "succeeded"
+                    if not made.ready:
+                        record["ready_by"] = time.monotonic() + self.voice_ready_timeout
+                waiting = isinstance(task, UnifiedVoiceTask) and (task.verification_required or "ready_by" in record)
+                task.status = "running" if waiting else "succeeded"
             except Exception as exc:
                 log.warning("speech_task_failed", provider=self.name, task_id=task_id, error=str(exc))
                 task.status = "failed"
                 if isinstance(task, UnifiedAudioTask):
                     task.error = "Speech generation failed."
                 else:
-                    task.error = "Voice design failed." if task.kind == "designed" else "Voice cloning failed."
+                    task.error = self._voice_error(task)
             if task.status in {"succeeded", "failed"}:
                 task.completed_at = int(time.time())
             record.pop("request", None)
@@ -192,9 +215,16 @@ class SpeechAudioTaskMixin(AudioProvider):
 class _VoiceTaskMixin(SpeechAudioTaskMixin):
     """Reusable voices made once in the background, whichever way they are made."""
 
+    # How long a voice the provider is still preparing (``CreatedVoice.ready`` False) may take before the task fails.
+    voice_ready_timeout = 600.0
+
     async def _verification_required(self, native_voice_id: str) -> bool:
         """Adapters that require upstream verification observe it without re-cloning."""
         return True
+
+    async def _voice_state(self, native_voice_id: str) -> Literal["ready", "preparing", "failed"]:
+        """Adapters whose voices need preparing (``CreatedVoice.ready`` False) observe it without making it again."""
+        return "ready"
 
     def _accept_voice(self, request: UnifiedVoiceRequest | UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:
         self._validate_request(request)

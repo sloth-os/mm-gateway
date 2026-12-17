@@ -325,9 +325,10 @@ supports them.
 ### Speech, voice cloning and voice design
 
 `POST /v1/audio` synthesizes the text parts in order. Omit `model` to route
-by the speech limits. OpenAI, ElevenLabs, MiniMax, Azure, Google (Gemini 3.8 TTS)
-and DashScope (Qwen-Audio-TTS, CosyVoice) speech adapters are available; the
-existing music endpoints keep their music-generation semantics.
+by the speech limits. OpenAI, ElevenLabs, MiniMax, Azure, Google (Gemini 3.8 TTS),
+DashScope (Qwen-Audio-TTS, CosyVoice) and Fish Audio (S3 Pro, Drama 3, S2) speech
+adapters are available; the existing music endpoints keep their music-generation
+semantics.
 
 ```json
 {
@@ -371,6 +372,33 @@ Environment-only configuration accepts `AZURE_AUDIO_API_KEY` and
 `AZURE_AUDIO_REGION`, or the SDK quickstart's `SPEECH_KEY` and `SPEECH_REGION`.
 Set `DEFAULT_AUDIO_PROVIDER=azure-audio` to make it the default backend.
 
+Fish Audio uses its official `fish-audio-sdk` (type `fish`). It serves `s3-pro`
+(the `gateway-audio-fish` alias), `drama-3`, `s2.1-pro`, `s2-pro` and the
+deprecated `s1` (retired on 2026-12-31); the free `s3-pro-free` tier is served
+only when configured, for example as `FISH_AUDIO_MODEL=s3-pro-free`. Voices are
+Fish voice model ids: `default` is the model's own voice, and presets name
+Voice Library or account voices:
+
+```yaml
+backends:
+  - name: fish-speech
+    type: fish
+    api_key: ${FISH_AUDIO_API_KEY}
+    tags: [speech]
+    extra:
+      voice_presets:
+        narrator: 802e3bc2b27e49c2995d23ef70e6ac89
+      latency: normal # optional: normal, balanced (the API's default) or low
+```
+
+Fish Audio returns inline MP3 (32/44.1 kHz; 64, 128 or 192 kbps), WAV or raw
+16-bit mono PCM (8–44.1 kHz) and Opus (48 kHz; 24–64 kbps). Speed is 0.5–2, and
+`language` is the BCP-47 tag that decides how numbers, dates and symbols are
+read. Delivery directions such as `[whispers]` go in the text itself, so separate
+`instructions` and `seed` are refused. Environment-only configuration accepts
+`FISH_AUDIO_*` (or `FISH_TTS_*`), or the SDK's own `FISH_API_KEY`, and creates
+the `fish-audio` backend.
+
 Clone an authorized speaker with `POST /v1/voices`:
 
 ```json
@@ -395,8 +423,10 @@ OpenAI custom voices require an eligible upstream account and
 `consent.recording_uri` and `consent.language` (for example `en`); the recording
 must use the provider's published consent phrase. The adapter creates the
 upstream consent resource and then the voice. ElevenLabs supports multiple
-samples and MiniMax one sample; neither accepts a separate consent recording
-through this clone operation. The caller's `granted: true` attestation is
+samples, Fish Audio up to 20 (with a `transcript` on every sample or none) and
+MiniMax one sample; none accepts a separate consent recording through this clone
+operation. A Fish Audio voice trains after it is created, and the clone stays
+`running` until it is ready. The caller's `granted: true` attestation is
 required for every provider. Provider sample duration, format and account
 requirements are documented in [the audio design and research](docs/design/audio.md).
 
@@ -429,11 +459,12 @@ or consent is involved:
 
 The finished voice (`kind: "designed"`) carries a `preview` of itself and is
 used like a clone, through its `voice_...` id. MiniMax, ElevenLabs, Gemini 3.8
-TTS and DashScope (Qwen-Audio-TTS, CosyVoice) design voices; OpenAI's
-prompt-to-voice works only with GPT-Live and Azure has none, so they never
-receive a design. `preview_text` is required by MiniMax (up to 500 characters)
-and DashScope (15–200), optional for ElevenLabs (100–1,000, else it writes its
-own) and refused by Gemini, which writes its own. A DashScope voice speaks only
+TTS, DashScope (Qwen-Audio-TTS, CosyVoice) and Fish Audio (`voice-design-1`) design
+voices; OpenAI's prompt-to-voice works only with GPT-Live and Azure has none, so
+they never receive a design. `preview_text` is required by MiniMax (up to 500
+characters) and DashScope (15–200), optional for ElevenLabs (100–1,000) and Fish
+Audio (up to 150), which otherwise write their own, and refused by Gemini, which
+writes its own. A DashScope voice speaks only
 through the model it was designed for. Environment-only deployments can give
 voice design its own endpoint, key and (an aggregator's) model name with
 `<PROVIDER>_VOICE_DESIGN_API_KEY`, `_BASE_URL` and `_MODEL`; `<PROVIDER>_TTS_*`
@@ -442,9 +473,10 @@ is a synonym of `<PROVIDER>_AUDIO_*`.
 Both creates support `Idempotency-Key`, cached non-blocking reads, and ETags.
 Audio and clone resources share the configured process-local task store and
 monitor; they do not survive a gateway restart with the default implementation.
-Speech estimates use configured `price.per_character` and/or `per_request`;
-cloning uses `price.per_clone` and design `price.per_design`. MiniMax's official
-prices are built in. Unknown prices remain unknown, and budget or
+Speech estimates use configured `price.per_character`, `per_utf8_byte` (the
+text's UTF-8 size, as Fish Audio bills) and/or `per_request`; cloning uses
+`price.per_clone` and design `price.per_design`. MiniMax's and Fish Audio's
+official prices are built in. Unknown prices remain unknown, and budget or
 cost-capped requests exclude unpriced operations unless the configured unpriced
 budget policy permits them. See [the audio design](docs/design/audio.md)
 for configuration and provider mappings.
@@ -695,7 +727,7 @@ store can be injected with `create_app(settings, task_store=...)`.
 
 Supported adapter types are `openai`, `google`, `vertex`, `xai`, `volcengine`,
 `flux`, `openrouter`, `dashscope`, `stability`, `elevenlabs`, `minimax`, `azure`,
-`udioapi`, `mureka`, `acestep`, and `vidu` (Vidu video and images; mainland-China
+`fish` (Fish Audio speech), `udioapi`, `mureka`, `acestep`, and `vidu` (Vidu video and images; mainland-China
 accounts set `base_url: https://api.vidu.cn`). See
 [`docs/providers/reference.md`](docs/providers/reference.md) for backend wire
 details and [`examples/mm-gateway.yaml`](examples/mm-gateway.yaml) for a larger

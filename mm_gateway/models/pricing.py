@@ -61,7 +61,8 @@ class ModelPrice:
     Output seconds are priced by ``per_second`` or the size tier of ``per_second_tiers``; seconds of *input*
     video (an edit's, an extension's or a reference video) by ``per_input_second`` or ``per_input_second_tiers``,
     whose tiers follow the *output's* size as the providers bill it. Images by ``per_image`` or the pixel tier of
-    ``per_image_tiers``, plus ``per_input_image`` for each image the request sends.
+    ``per_image_tiers``, plus ``per_input_image`` for each image the request sends. Speech by the characters of its
+    text (``per_character``) or by its UTF-8 bytes (``per_utf8_byte``), as the provider bills it.
     """
 
     per_second: float | None = None
@@ -73,6 +74,8 @@ class ModelPrice:
     per_input_image: float | None = None
     per_request: float | None = None
     per_character: float | None = None
+    # Speech billed by the size of its text (Fish Audio): USD per UTF-8 byte of the input.
+    per_utf8_byte: float | None = None
     per_clone: float | None = None
     # A voice designed from a description (``POST /v1/voices/designs``), complete like ``per_clone``.
     per_design: float | None = None
@@ -83,7 +86,7 @@ class ModelPrice:
     @property
     def priced(self) -> bool:
         return any(v is not None for v in (self.per_second, self.per_image, self.per_request,
-                                           self.per_character, self.per_clone, self.per_design,
+                                           self.per_character, self.per_utf8_byte, self.per_clone, self.per_design,
                                            self.per_input_second, self.per_input_image)) \
             or bool(self.per_second_tiers or self.per_image_tiers or self.per_input_second_tiers)
 
@@ -114,7 +117,7 @@ class ModelPrice:
     def to_public_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"currency": self.currency}
         for key in ("per_second", "per_input_second", "per_image", "per_input_image", "per_request",
-                    "per_character", "per_clone", "per_design"):
+                    "per_character", "per_utf8_byte", "per_clone", "per_design"):
             value = getattr(self, key)
             if value is not None:
                 out[key] = value
@@ -133,7 +136,8 @@ class ModelPrice:
     def from_mapping(cls, raw: dict[str, Any]) -> "ModelPrice":
         """Build a price from a configuration mapping (validated, USD only)."""
         allowed = {"per_second", "per_second_tiers", "per_input_second", "per_input_second_tiers", "per_image",
-                   "per_image_tiers", "per_input_image", "per_request", "per_character", "per_clone", "per_design",
+                   "per_image_tiers", "per_input_image", "per_request", "per_character", "per_utf8_byte",
+                   "per_clone", "per_design",
                    "currency", "as_of"}
         unknown = set(raw) - allowed
         if unknown:
@@ -178,6 +182,7 @@ class ModelPrice:
             per_input_image=amount("per_input_image"),
             per_request=amount("per_request"),
             per_character=amount("per_character"),
+            per_utf8_byte=amount("per_utf8_byte"),
             per_clone=amount("per_clone"),
             per_design=amount("per_design"),
             as_of=str(raw.get("as_of") or ""),
@@ -262,6 +267,14 @@ for _model, _per_million in (("speech-2.8-hd", 100.0), ("speech-2.8-turbo", 60.0
 # The ctaigw aggregator's names for speech-2.8 (models/limits.py has the same aliases).
 for _model in ("speech-2.8-hd", "speech-2.8-turbo"):
     _PRICES[f"minimax-{_model}"] = _PRICES[_model]
+# Fish Audio (pay-as-you-go): speech by the UTF-8 bytes of its text (drama-3's $10 launch price ended 2026-12-14);
+# voice design $0.01 a successful request. The price list bills no voice model creation (POST /model), so a clone
+# costs nothing and a designed voice its design request (checked 2026-12-14).
+_FISH_PRICING = ("https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits",)
+for _model, _per_million in (("s3-pro", 15.0), ("s3-pro-free", 0.0), ("drama-3", 50.0), ("s2.1-pro", 15.0),
+                             ("s2-pro", 15.0), ("s1", 15.0)):
+    _PRICES[_model] = ModelPrice(per_utf8_byte=_per_million / 1_000_000, per_clone=0.0, per_design=0.01,
+                                 as_of="2026-12-14", source_urls=_FISH_PRICING)
 
 
 def builtin_prices() -> dict[str, ModelPrice]:
@@ -278,6 +291,7 @@ def estimate_cost(
     output_count: int | None = None,
     longest_side: int | None = None,
     input_characters: int | None = None,
+    input_bytes: int | None = None,
     voice_clone: bool = False,
     voice_design: bool = False,
     input_image_count: int = 0,
@@ -289,8 +303,8 @@ def estimate_cost(
     image: input images × ``per_input_image`` + outputs × the pixel tier's (else ``per_image``) price; video:
     seconds × the size tier's rate (the model's minimum duration, else 5 s, when the request leaves it open) plus
     known seconds of input video × the input rate; music: seconds × ``per_second`` (30 s by default); audio:
-    characters × ``per_character``. ``per_request`` is added to generation. Voice cloning and voice design instead
-    require their own complete ``per_clone`` / ``per_design`` price.
+    characters × ``per_character`` and the text's UTF-8 bytes × ``per_utf8_byte``. ``per_request`` is added to
+    generation. Voice cloning and voice design instead require their own complete ``per_clone`` / ``per_design`` price.
     """
     if price is None or not price.priced:
         return None
@@ -302,12 +316,16 @@ def estimate_cost(
             return round(price.per_clone, 6) if price.per_clone is not None else None
         if voice_design:
             return round(price.per_design, 6) if price.per_design is not None else None
-        if price.per_character is None and price.per_request is None:
+        if price.per_character is None and price.per_utf8_byte is None and price.per_request is None:
             return None
         if price.per_character is not None:
             if input_characters is None:
                 return None
             total += price.per_character * input_characters
+        if price.per_utf8_byte is not None:
+            if input_bytes is None:
+                return None
+            total += price.per_utf8_byte * input_bytes
         return round(total, 6)
     if modality == "image":
         if price.per_input_image is not None:

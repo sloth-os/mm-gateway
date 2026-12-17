@@ -122,6 +122,15 @@ backends:
       voice_presets:
         default: en-US-AvaMultilingualNeural
         narrator: en-US-JennyNeural
+  # Fish Audio through its official SDK: s3-pro, drama-3 and S2 speech, voice models and voice design.
+  - name: fish-speech
+    type: fish
+    api_key: ${FISH_AUDIO_API_KEY:}
+    tags: [prod, speech]
+    extra:
+      # `default` is the model's own voice; presets name Fish voice model ids.
+      voice_presets:
+        narrator: 802e3bc2b27e49c2995d23ef70e6ac89
 
 # General pass-through proxies. A proxy forwards the *raw* request verbatim
 # (method, path, query, body, headers) to an upstream root URL, injecting one
