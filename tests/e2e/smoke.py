@@ -158,8 +158,8 @@ PROVIDERS: list[tuple[str, str, str, str, str, str, str, str, str, str, str, str
 
 # Speech is distinct from song generation; the smoke never creates a voice clone. It designs a voice where a
 # provider's voice-design triple is set.
-AUDIO_PROVIDERS = ("openai", "elevenlabs", "minimax")
-VOICE_DESIGN_PROVIDERS = ("elevenlabs", "minimax")
+AUDIO_PROVIDERS = ("openai", "elevenlabs", "minimax", "fish")
+VOICE_DESIGN_PROVIDERS = ("elevenlabs", "minimax", "fish")
 VOICE_DESCRIPTION = ("A calm, warm adult narrator with a gentle, steady pace and a clear, friendly tone, "
                      "suited to documentary narration.")
 VOICE_PREVIEW = ("Welcome back. Tonight we follow the river north, to where the old mill still turns and the "
@@ -287,9 +287,10 @@ def candidates() -> list[tuple[str, str, str]]:
 
     if pinned_backend:
         spec = next((p for p in PROVIDERS if p[0] == pinned_backend), None)
-        if spec is None:
+        if spec is None and pinned_backend not in AUDIO_PROVIDERS:
             raise ValueError(f"E2E_BACKEND={pinned_backend!r} is not a known backend")
-        backend, ik, iu, im, ia, vk, vu, vm, va, mk, mu, mm, ma = spec
+        # A speech-only provider (Fish Audio) has no image/video/music row.
+        backend, ik, iu, im, ia, vk, vu, vm, va, mk, mu, mm, ma = spec or (pinned_backend, *("",) * 12)
         img_set = fully_configured({"api_key": ik, "base_url": iu, "model": im})
         vid_set = fully_configured({"api_key": vk, "base_url": vu, "model": vm})
         mus_set = fully_configured({"api_key": mk, "base_url": mu, "model": mm})

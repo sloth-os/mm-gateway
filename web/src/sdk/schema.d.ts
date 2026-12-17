@@ -2476,14 +2476,14 @@ export interface components {
         VoiceDesignParameters: {
             /**
              * Language
-             * @description The voice's primary language, where the provider takes one (Gemini; DashScope: zh or en).
+             * @description The voice's primary language, where the provider takes one (Gemini, Fish Audio; DashScope: zh or en).
              */
             language?: string | null;
             /** Name */
             name: string;
             /**
              * Preview Text
-             * @description What the designed voice reads in its preview. MiniMax (up to 500 characters) and DashScope (15-200) require it, ElevenLabs takes 100-1,000 or writes its own, and Gemini writes its own and accepts none.
+             * @description What the designed voice reads in its preview. MiniMax (up to 500 characters) and DashScope (15-200) require it, ElevenLabs takes 100-1,000 and Fish Audio up to 150 or writes its own, and Gemini writes its own and accepts none.
              */
             preview_text?: string | null;
         };

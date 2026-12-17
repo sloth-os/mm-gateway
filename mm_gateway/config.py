@@ -856,7 +856,7 @@ class Settings:
                 base_url=base_url, tags=[], extra=extra,
                 credentials=creds,
             ))
-        for speech_type in ("openai", "elevenlabs", "minimax", "azure", "google", "dashscope"):
+        for speech_type in ("openai", "elevenlabs", "minimax", "azure", "google", "dashscope", "fish"):
             prefix = speech_type.upper()
 
             def audio_env(name: str, prefix: str = prefix) -> str | None:
@@ -868,6 +868,10 @@ class Settings:
             if speech_type == "azure" and not speech_key and not speech_creds:
                 speech_key = _env("AZURE_API_KEY") or _env("SPEECH_KEY")
                 speech_creds = _credential_list(_env("AZURE_API_KEYS"))
+            if speech_type == "fish" and not speech_key and not speech_creds:
+                # Fish Audio's own SDK reads FISH_API_KEY; the gateway accepts it too (and FISH_API_KEYS).
+                speech_key = _env("FISH_API_KEY")
+                speech_creds = _credential_list(_env("FISH_API_KEYS"))
             if not speech_key and speech_creds:
                 speech_key = _cred_api_key(speech_creds[0])
             # Voice design may have its own endpoint, key and (an aggregator's) model name; the key must reach the

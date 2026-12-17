@@ -1,7 +1,7 @@
 # Provider-neutral speech, voice cloning and voice design
 
 Research checked against official documentation on 2026-10-03; MiniMax speech and cloning, and every provider's
-voice design, re-checked on 2026-12-14. Speech is the `audio` output modality. Music continues to use `/v1/music`.
+voice design, re-checked on 2026-12-14, when Fish Audio was added. Speech is the `audio` output modality. Music continues to use `/v1/music`.
 Voice cloning creates reusable speaker identities from recordings through `/v1/voices`, and voice design creates
 them from a description through `/v1/voices/designs`; a voice's selected audio model identifies its hosting
 speech service.
@@ -16,6 +16,7 @@ speech service.
 | Azure | Official Speech SDK `SpeechSynthesizer.speak_text_async` / `speak_ssml_async`; in-memory `audio_data` | Not exposed by this adapter | 64 KiB escaped UTF-8 synthesis message; speed 0.5–2; MP3, WAV, mono S16LE PCM, Ogg Opus. Locale control via SSML on compatible multilingual voices. |
 | Google (Gemini 3.8 TTS) | `POST /v1beta/interactions`; inline WAV (or raw PCM) | Not exposed (voice design only) | 8,192 input tokens; WAV or PCM at 8/16/24 kHz; instructions become the turn's `speech_metadata.style`; `language` goes in `speech_config`. No speed or seed. |
 | DashScope (Qwen-Audio-TTS, CosyVoice) | `POST /api/v1/services/audio/tts/SpeechSynthesizer`; a 24-hour URL, downloaded for inline delivery | Not exposed (voice design only) | Speed 0.5–2; MP3, WAV, PCM, Opus; 8–48 kHz (Opus: 8/12/16/24/48 kHz, 6–510 kbps); seed 0–65535; one language hint; instructions. |
+| Fish Audio (S3 Pro, Drama 3, S2, S1) | Official SDK `tts.convert`: `POST /v1/tts` (MessagePack, the model in a `model` header); the whole audio | SDK `voices.create`: `POST /model` with 1–20 recordings and optional transcripts makes a private voice model, trained before use | No published text limit; speed 0.5–2; MP3 32/44.1 kHz at 64/128/192 kbps, WAV/PCM 16-bit mono at 8/16/24/32/44.1 kHz, Opus 48 kHz at 24–64 kbps; a BCP-47 `language` for text normalization. Directions are written in the text, so no instructions or seed. |
 
 OpenAI custom voices require approved account access, a matching speaker sample
 and consent recording, samples no longer than 30 seconds, and uploads no larger
@@ -79,6 +80,40 @@ An endpoint configured as `.../v1` does not double MiniMax's `/v1` paths. See [s
 and the machine-readable [speech](https://platform.minimax.io/docs/api-reference/speech/t2a/api/openapi.json)
 and [cloning](https://platform.minimax.io/docs/api-reference/speech/voice-cloning/api/openapi.json) schemas.
 
+Fish Audio (`type: fish`) goes through the official Python SDK, `fish-audio-sdk` (`fishaudio.AsyncFishAudio`),
+given the gateway's own httpx client so the outbound proxy and request logging apply. Speech is `tts.convert`;
+`reference_id` is the voice model, and none speaks with the model's default voice (the `default` preset).
+`s3-pro` is Fish Audio's recommended model (68 languages, `[bracket]` directions, paired tags such as `<whisper>`,
+multi-speaker `<|speaker:N|>` dialogue); `drama-3` directs performances line by line; `s2.1-pro` and `s2-pro` are
+legacy; `s1` was deprecated on 2026-10-08 and retires on 2026-12-31, after which Fish Audio serves it with `s3-pro`
+(the catalogue retires it that day). `s3-pro-free`, S3 Pro at $0 under fair-use limits for testing, is served only
+when configured (`extra.audio_model` or `models.audio`), so cost-optimized routing never moves production speech to
+it by itself. A model header Fish Audio does not recognize falls back to `s3-pro`. `language` only selects how
+numbers, dates and symbols are spelled out; there is no separate instructions field (directions such as
+`[whispers sweetly]` are written in the text; S1 takes a fixed set of `(parenthesis)` tags) and no seed, so both
+are refused. `extra.latency` (`normal`, `balanced` or `low`) trades time to first audio for stability; the API's
+default is `balanced`. A WAV streamed with placeholder sizes in its header gets the sizes of the audio received.
+
+A Fish Audio clone is a private voice model (`voices.create`): up to 20 WAV, MP3, M4A or Opus recordings, each
+with its transcript or none (the API then transcribes them), a description, and `enhance_audio_quality`, which
+removes background noise and levels the recordings together, so `remove_background_noise` and `normalize_volume`
+map to it and must agree when both are given. A prompt clip, language, preview text and consent recording are
+refused. The model trains after it is accepted (`state`: created, training, trained or failed); with fast
+training most return already trained, and the background monitor reads the rest (`voices.get`, which the speech
+key's `tts:write` scope allows) until it is trained, keeping the clone `running` without asking the client for a
+verification; a model that fails, or is not trained within ten minutes, fails the clone. A voice model speaks with
+every Fish Audio speech model. Fish Audio's price list bills speech by the UTF-8 bytes of the text ($15 per million
+for `s3-pro`, `s2.1-pro`, `s2-pro` and `s1`; $50 for `drama-3`, whose $10 launch price ended on 2026-12-14; $0
+for `s3-pro-free`) and voice design at $0.01 a successful request, and names no charge for creating a voice
+model: the catalogue prices speech with `per_utf8_byte`, a clone at $0 and a designed voice at $0.01 (checked
+2026-12-14). Scoped keys need `tts:write` to speak, `models:write` to clone, and `voice_design:write` with
+`models:write` to design. See [text to speech](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech),
+[voice models](https://docs.fish.audio/api-reference/endpoint/model/create-model),
+[voice design](https://docs.fish.audio/api-reference/endpoint/openapi-v1/voice-design),
+[models](https://docs.fish.audio/developer-guide/models-pricing/models-overview),
+[pricing](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits) and
+[key scopes](https://docs.fish.audio/developer-guide/getting-started/api-keys-and-scopes).
+
 Azure uses `type: azure` and the gateway model id `azure-tts`; the
 `gateway-audio-azure` alias resolves to it. Authentication uses `api_key` plus
 `extra.region`, or `api_key` plus a full SDK endpoint in `base_url`. The SDK
@@ -122,6 +157,7 @@ bound to its backend and credential account. Where several previews come back
 | ElevenLabs | `POST /v1/text-to-voice/design`, then `POST /v1/text-to-voice` | `voice_description` (20–1,000 characters), `model_id` (`eleven_ttv_v3` for Eleven v3/v4 targets, else `eleven_multilingual_ttv_v2`), `text` (100–1,000) or `auto_generate_text` | A library voice for every model; base64 preview (MP3). Billed by preview characters. |
 | Google | `POST /v1beta/voices` | `store: true`, `type: "prompted"`, `display_name`, `prompted.input`, optional `language_code`; no preview text | A stored `voice_...` id for both Gemini 3.8 TTS models (200 a project, a year without use); a WAV `sample_audio`. |
 | DashScope | `POST /api/v1/services/audio/tts/customization` | `model: "voice-enrollment"`, `action: "create_voice"`, `target_model`, `voice_prompt` (up to 500 characters), `preview_text` (15–200), `prefix`, optional `language_hints` (zh/en) | A voice bound to its `target_model`: speech with it routes only to that model. Base64 WAV preview. 1,000 voices an account; creation is free. |
+| Fish Audio | `POST /v1/voice-design` (header `model: voice-design-1`, through the SDK's `request`), then `voices.create` (`POST /model`) | `instruction` (the description, up to 2,000 characters), `n: 1`, optional `reference_text` (up to 150 characters; the API's guide says 300, its schema 150) and `language` | The one candidate saved as a private voice model for every speech model, with its transcript and the candidate's `signature` when it has one (`voice_design_signatures`); the candidate's base64 WAV is the preview. $0.01 a successful design request; trained like a clone before use. |
 
 Researched and not designed by the gateway: OpenAI's prompt-to-voice
 (`/v1/audio/voices` with `type: "prompt"`) makes voices that work only with
@@ -233,7 +269,8 @@ remain private to that credential. `extra.audio_model` extends the served
 catalogue. REST speech adapters accept `extra.audio_base_url` to override the
 shared endpoint; Azure uses `base_url` for its SDK endpoint. The existing
 outbound proxy applies to speech calls and sample downloads. Environment-only
-deployments support `OPENAI_AUDIO_*`, `ELEVENLABS_AUDIO_*`, and `MINIMAX_AUDIO_*`, `GOOGLE_AUDIO_*` and `DASHSCOPE_AUDIO_*`
+deployments support `OPENAI_AUDIO_*`, `ELEVENLABS_AUDIO_*`, and `MINIMAX_AUDIO_*`, `GOOGLE_AUDIO_*`, `DASHSCOPE_AUDIO_*` and
+`FISH_AUDIO_*` (Fish Audio also takes its SDK's own `FISH_API_KEY`/`FISH_API_KEYS`)
 (`API_KEY`/`API_KEYS`, `BASE_URL`, `MODEL`, `OUTBOUND_PROXY`); `<PROVIDER>_TTS_*`
 is a synonym (the `AUDIO` spelling wins). A split audio key
 creates a separate `<provider>-audio` backend; legacy shared provider keys also
@@ -254,13 +291,15 @@ override `extra.region` and `base_url` per account. Azure prices remain unknown
 until the operator configures the applicable `azure-tts` character/request rate.
 
 Prices vary by model and contract. Operators set `catalog.models.<id>.price`
-using `per_character` and/or `per_request` for speech, `per_clone` for voice
+using `per_character` (or `per_utf8_byte`) and/or `per_request` for speech, `per_clone` for voice
 cloning and `per_design` for voice design, all in USD. `per_clone` and
 `per_design` are complete voice prices and do not add the speech `per_request`
 charge (preview text that a provider bills as speech is not included). Clone estimates do not reuse speech character rates;
 unknown-length speech is not priced using a fabricated duration. Estimates,
 reservations, budget scopes, and terminal settlement use the existing ledger.
-Only official list prices are built in (MiniMax's, checked 2026-12-14). Missing operation prices stay
+Only official list prices are built in (MiniMax's and Fish Audio's, checked 2026-12-14). `per_utf8_byte` prices
+speech by the UTF-8 size of its text, as Fish Audio bills it, so text in Chinese or Japanese costs about three times
+its characters. Missing operation prices stay
 unknown and are excluded by budgets/cost caps unless the existing unpriced
 budget policy is enabled.
 

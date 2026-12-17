@@ -236,6 +236,7 @@ a reseller's price, a self-hosted model's cost).
 | `per_input_image` | image | price per image the request sends |
 | `per_request` | generation | flat price per task (for example per song) |
 | `per_character` | speech | price per input text character |
+| `per_utf8_byte` | speech | price per UTF-8 byte of the input text (how Fish Audio bills speech) |
 | `per_clone` | voice cloning | complete flat price for creating a voice |
 | `per_design` | voice design | complete flat price for designing a voice from a description |
 
@@ -246,14 +247,16 @@ Estimate of one task:
 | image | input images × `per_input_image` + `output_count` (default 1) × the pixel tier's `per_image` (else `per_image`) + `per_request` |
 | video | `duration_seconds` (default: the model's minimum duration, else 5 s) × the tier's `per_second` (else `per_second`) + `per_request`; input video is not known before the task runs, so it is priced from usage |
 | music | `duration_seconds` (default 30 s) × `per_second` + `per_request` |
-| audio (speech) | input text characters × `per_character` + `per_request` |
+| audio (speech) | input text characters × `per_character` + its UTF-8 bytes × `per_utf8_byte` + `per_request` |
 | audio (cloning) | `per_clone` |
 | audio (design) | `per_design` |
 
 Built in are the official list prices of Google's Veo, Gemini image and Lyria models, Seedream 5.5 (and the
 ctaigw aggregator's `doubao-seedream-5.5`) and 5.0 Flash, Model Studio's HappyWan and Wan 3.0 (International), and
 MiniMax speech (speech-2.8/2.6/02 by characters, $1.5 a clone, $3 a designed voice; also under the ctaigw
-aggregator's `minimax-speech-2.8-hd`/`-turbo`) ([providers](../providers/reference.md)).
+aggregator's `minimax-speech-2.8-hd`/`-turbo`) and Fish Audio speech (by UTF-8 bytes: $15 a million for S3 Pro, S2
+and S1, $50 for Drama 3, $0 for `s3-pro-free`; $0.01 a designed voice, nothing for a clone)
+([providers](../providers/reference.md)).
 
 A model with none of these fields is **unpriced**: its estimate is `null`.
 Speech also remains unpriced when only a duration price is known; cloning

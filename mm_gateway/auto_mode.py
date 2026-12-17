@@ -176,7 +176,8 @@ class _Planner:
             self.catalog.price_for(model), modality=self.modality, limits=limits,
             duration_seconds=self.profile.duration_seconds,
             output_count=self.profile.output_count, longest_side=self.side,
-            input_characters=self.profile.prompt_chars, voice_clone=self.profile.wants_voice_clone,
+            input_characters=self.profile.prompt_chars, input_bytes=self.profile.prompt_bytes,
+            voice_clone=self.profile.wants_voice_clone,
             voice_design=self.profile.wants_voice_design,
             input_image_count=self.profile.input_image_count, output_pixels=self.pixels,
         )
