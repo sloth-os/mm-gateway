@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from mm_gateway.config import BackendConfig, _valid_model_id
-from mm_gateway.core.base import AudioProvider, ImageProvider, MusicProvider, VideoProvider
+from mm_gateway.core.base import AudioProvider, ImageProvider, MusicProvider, TranscriptionProvider, VideoProvider
 from mm_gateway.core.exceptions import GatewayError
 from mm_gateway.providers._http import proxy_kwargs
 from mm_gateway.observability.httplog import backend_event_hooks
@@ -19,7 +19,7 @@ from mm_gateway.observability.logging import get_logger
 log = get_logger("management")
 
 MODALITIES = {"image": ImageProvider, "video": VideoProvider,
-              "music": MusicProvider, "audio": AudioProvider}
+              "music": MusicProvider, "audio": AudioProvider, "transcription": TranscriptionProvider}
 
 
 def builtin_models(provider_type: str, provider_factories: dict | None = None) -> dict[str, list[str]]:

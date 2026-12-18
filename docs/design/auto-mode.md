@@ -229,7 +229,7 @@ a reseller's price, a self-hosted model's cost).
 |---|---|---|
 | `per_second` | video, music | price per output second |
 | `per_second_tiers` | video | `[{max_longest_side, per_second}]` ascending; the first tier whose `max_longest_side` covers the requested size applies, else the last; an open size, the first |
-| `per_input_second` | video | price per second of input video (an edit's or extension's source, a reference video) |
+| `per_input_second` | video, transcription | price per second of input video (an edit's or extension's source, a reference video), or of the recording a transcription reads |
 | `per_input_second_tiers` | video | `[{max_longest_side, per_second}]` like `per_second_tiers`, chosen by the **output's** size as the providers bill input video |
 | `per_image` | image | price per output image |
 | `per_image_tiers` | image | `[{max_pixels, per_image}]` ascending; the first tier whose `max_pixels` covers the output's width × height applies (`2K`-style sizes count as their square), else the last; an open size, the first |
@@ -250,20 +250,23 @@ Estimate of one task:
 | audio (speech) | input text characters × `per_character` + its UTF-8 bytes × `per_utf8_byte` + `per_request` |
 | audio (cloning) | `per_clone` |
 | audio (design) | `per_design` |
+| transcription | the recording's seconds (measured from an inline recording, or its declared `duration_seconds`) × `per_input_second` + `per_request`; unknown length: `null` |
 
 Built in are the official list prices of Google's Veo, Gemini image and Lyria models, Seedream 5.5 (and the
 ctaigw aggregator's `doubao-seedream-5.5`) and 5.0 Flash, Model Studio's HappyWan and Wan 3.0 (International), and
 MiniMax speech (speech-2.8/2.6/02 by characters, $1.5 a clone, $3 a designed voice; also under the ctaigw
 aggregator's `minimax-speech-2.8-hd`/`-turbo`) and Fish Audio speech (by UTF-8 bytes: $15 a million for S3 Pro, S2
 and S1, $50 for Drama 3, $0 for `s3-pro-free`; $0.01 a designed voice, nothing for a clone)
-([providers](../providers/reference.md)).
+([providers](../providers/reference.md)), and the per-second (or per-minute, or per-hour) list prices of the
+transcription models ([transcription](transcription.md)).
 
 A model with none of these fields is **unpriced**: its estimate is `null`.
 Speech also remains unpriced when only a duration price is known; cloning
 requires its own `per_clone` rate and design its own `per_design`. See [speech configuration](audio.md).
 
 `POST /v1/images/estimate`, `POST /v1/videos/estimate`, `POST /v1/music/estimate`,
-`POST /v1/audio/estimate`, `POST /v1/voices/estimate` and `POST /v1/voices/designs/estimate` take the same body as
+`POST /v1/audio/estimate`, `POST /v1/voices/estimate`, `POST /v1/voices/designs/estimate` and
+`POST /v1/transcriptions/estimate` take the same body as
 the create call and run stages 1–7 without creating a task:
 
 ```json

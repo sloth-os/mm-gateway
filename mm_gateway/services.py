@@ -9,7 +9,7 @@ which settles its cost in the ledger when it finishes. Keeping this logic out
 of the route handler keeps the route testable and lets a CLI or worker reuse
 the same path.
 
-Media generation and voice cloning share one flow (:class:`_GenerationService`); the
+Media generation, voice cloning and transcription share one flow (:class:`_GenerationService`); the
 subclasses only name their provider capability and native create/get calls.
 """
 
@@ -31,7 +31,8 @@ from mm_gateway.auto_mode import (
 from mm_gateway.billing import CostLedger
 from mm_gateway.config import KeyConfig
 from mm_gateway.core.base import (
-    AudioProvider, ImageProvider, MusicProvider, VideoProvider, VoiceCloneProvider, VoiceDesignProvider, VoiceProvider,
+    AudioProvider, ImageProvider, MusicProvider, TranscriptionProvider, VideoProvider, VoiceCloneProvider,
+    VoiceDesignProvider, VoiceProvider,
 )
 from mm_gateway.core.exceptions import GatewayError, TaskNotFoundError, ValidationError
 from mm_gateway.best_effort import Adjustment, adapt_request
@@ -44,12 +45,14 @@ from mm_gateway.schemas.video import UnifiedVideoRequest, UnifiedVideoTask
 from mm_gateway.schemas.audio import (
     UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceDesignRequest, UnifiedVoiceRequest, UnifiedVoiceTask,
 )
+from mm_gateway.schemas.transcription import UnifiedTranscriptionRequest, UnifiedTranscriptionTask
 from mm_gateway.tasks.store import TaskStore
 from mm_gateway.tasks.supervisor import AsyncTaskSupervisor
 
 log = get_logger("service")
 
-TaskT = TypeVar("TaskT", UnifiedImageTask, UnifiedVideoTask, UnifiedMusicTask, UnifiedAudioTask, UnifiedVoiceTask)
+TaskT = TypeVar("TaskT", UnifiedImageTask, UnifiedVideoTask, UnifiedMusicTask, UnifiedAudioTask, UnifiedVoiceTask,
+                UnifiedTranscriptionTask)
 
 _TERMINAL = ("succeeded", "failed", "cancelled", "expired")
 
@@ -390,4 +393,27 @@ class AudioService(_GenerationService[UnifiedAudioTask]):
         return await provider.get_audio_task(task_id)
 
 
-__all__ = ["AudioService", "ImageService", "MusicService", "VideoService", "VoiceService"]
+class TranscriptionService(_GenerationService[UnifiedTranscriptionTask]):
+    """Speech-to-text. Every adapter accepts a task at once and transcribes in the background (most providers answer
+    synchronously; DashScope and Volcengine queue the work, which the adapter then polls)."""
+
+    modality = "transcription"
+    provider_type = TranscriptionProvider
+
+    async def create(self, request: UnifiedTranscriptionRequest, **kwargs: Any) -> UnifiedTranscriptionTask:
+        return await super().create(request, **kwargs)
+
+    async def _create_task(self, provider: TranscriptionProvider, request: UnifiedTranscriptionRequest, *,
+                           sync: bool) -> UnifiedTranscriptionTask:
+        return await provider.create_transcription_task(request)
+
+    async def _get_task(self, provider: TranscriptionProvider, task_id: str) -> UnifiedTranscriptionTask:
+        task = await provider.get_transcription_task(task_id)
+        # A transcription that finished with no transcript did not succeed, whatever its backend called it.
+        if task.status == "succeeded" and not task.outputs:
+            task.status = "failed"
+            task.error = task.error or "the provider finished with no transcript"
+        return task
+
+
+__all__ = ["AudioService", "ImageService", "MusicService", "TranscriptionService", "VideoService", "VoiceService"]

@@ -22,7 +22,9 @@ import importlib
 from typing import Any
 
 from mm_gateway.config import BackendConfig, KeyConfig, ProxyConfig, Settings
-from mm_gateway.core.base import AudioProvider, ImageProvider, MusicProvider, Provider, VideoProvider
+from mm_gateway.core.base import (
+    AudioProvider, ImageProvider, MusicProvider, Provider, TranscriptionProvider, VideoProvider,
+)
 from mm_gateway.core.exceptions import (
     ForbiddenError,
     GatewayError,
@@ -37,6 +39,9 @@ from mm_gateway.observability.selection import STORE as SELECTION_STORE
 import mm_gateway.router as router
 
 log = get_logger("registry")
+
+# What a backend can serve: the generation modalities and transcription (speech-to-text).
+MODALITIES = ("image", "video", "music", "audio", "transcription")
 
 # provider type -> class name (the provider module is mm_gateway.providers.<type>)
 _PROVIDER_CLASSES: dict[str, str] = {
@@ -101,6 +106,18 @@ _MODEL_ALIASES: dict[str, tuple[str, str]] = {
     "gateway-audio-gemini": ("google", "gemini-3.8-flash-tts"),
     "gateway-audio-qwen": ("dashscope", "qwen-audio-3.1-tts-flash"),
     "gateway-audio-fish": ("fish", "s3-pro"),
+    # Transcription: -pro is a model that takes every control (timestamps, speakers, key terms; up to 15 hours).
+    "gateway-transcription-pro": ("elevenlabs", "scribe_v3"),
+    "gateway-transcription-openai": ("openai", "gpt-transcribe"),
+    "gateway-transcription-elevenlabs": ("elevenlabs", "scribe_v3"),
+    "gateway-transcription-gemini": ("google", "gemini-transcribe-1"),
+    "gateway-transcription-vertex": ("vertex", "gemini-3.5-flash-lite"),
+    "gateway-transcription-azure": ("azure", "azure-transcribe"),
+    "gateway-transcription-xai": ("xai", "grok-voice-transcribe-2.0"),
+    "gateway-transcription-fish": ("fish", "transcribe-2-pro"),
+    "gateway-transcription-minimax": ("minimax", "asr-1.0"),
+    "gateway-transcription-qwen": ("dashscope", "qwen-audio-3.1-asr-flash-filetrans"),
+    "gateway-transcription-doubao": ("volcengine", "volc.seedasr.auc"),
     "gateway-music-lyria": ("google", "lyria-3.5"),
     "gateway-music-vertex": ("vertex", "lyria-3-pro-preview"),
     "gateway-music-elevenlabs": ("elevenlabs", "music_v2"),
@@ -195,7 +212,8 @@ class Registry:
             log.info("backend_registered", backend=cfg.name, type=cfg.type,
                      tags=cfg.tags, accounts=account_ids, image=default.supports_image,
                      video=default.supports_video, music=default.supports_music,
-                     audio=default.supports_audio)
+                     audio=default.supports_audio,
+                     transcription=getattr(default, "supports_transcription", False))
 
         # General pass-through proxies. Unlike provider backends they carry no
         # SDK instance — the proxy runner forwards raw HTTP/WebSocket — so only
@@ -255,10 +273,12 @@ class Registry:
         return dataclasses.replace(proxy, outbound_proxy=effective)
 
     def _apply_pinned_models(self, provider: Provider, cfg: BackendConfig) -> None:
-        if cfg.extra.get("audio_only"):
+        if cfg.extra.get("audio_only") or cfg.extra.get("transcription_only"):
             provider.image_models = []
             provider.video_models = []
             provider.music_models = []
+        if cfg.extra.get("transcription_only"):
+            provider.audio_models = []
         # Honor an operator-pinned image model (BackendConfig.extra[
         # "image_model"], set by the legacy env-var layout's *_MODEL). Append it
         # to this instance's served list so resolve() and /v1/models accept it
@@ -277,8 +297,12 @@ class Registry:
         extra_music = cfg.extra.get("music_model")
         if extra_music and provider.supports_music and extra_music not in provider.music_models:
             provider.music_models = [*provider.music_models, extra_music]
+        extra_transcription = cfg.extra.get("transcription_model")
+        if extra_transcription and getattr(provider, "supports_transcription", False) \
+                and extra_transcription not in provider.transcription_models:
+            provider.transcription_models = [*provider.transcription_models, extra_transcription]
         if cfg.models is not None:
-            for modality in ("image", "video", "music", "audio"):
+            for modality in MODALITIES:
                 models = list(cfg.models.get(modality, []))
                 if models and not self._serves_modality(provider, modality):
                     raise GatewayError(f"Backend '{cfg.name}' does not support {modality} models.",
@@ -296,7 +320,7 @@ class Registry:
                                    code="invalid_config", status_code=422)
         raw_ids = {model for cfg in self.settings.backends for models in (cfg.models or {}).values() for model in models}
         raw_ids.update(model for provider in self._backends.values()
-                       for modality in ("image", "video", "music", "audio")
+                       for modality in MODALITIES
                        for model in self._modality_models(provider, modality))
         for cfg in self.settings.backends:
             for alias, target in cfg.model_aliases.items():
@@ -308,7 +332,7 @@ class Registry:
                                        code="invalid_config", status_code=422)
                 provider = self._backends.get(cfg.name)
                 if provider and not any(target in self._modality_models(provider, modality)
-                                        for modality in ("image", "video", "music", "audio")):
+                                        for modality in MODALITIES):
                     raise GatewayError(f"Alias '{alias}' must target an active model on backend '{cfg.name}'.",
                                        code="invalid_config", status_code=422)
                 self._aliases[alias] = (cfg.type, target)
@@ -382,6 +406,9 @@ class Registry:
         return allowed
 
     def _modality_models(self, prov: Provider, modality: str) -> list[str]:
+        if modality == "transcription":
+            # Providers made before transcription existed (a plugin's, say) have no such list.
+            return getattr(prov, "transcription_models", [])
         if modality == "audio":
             return prov.audio_models
         if modality == "image":
@@ -395,8 +422,8 @@ class Registry:
         usable = self.usable_backends(key) if key else list(self._backends)
         for alias, (btype, real) in self._aliases.items():
             custom_backend = getattr(self, "_alias_backends", {}).get(alias)
-            modalities = ("image", "video", "music", "audio") if custom_backend else (
-                next((m for m in ("video", "music", "audio") if m in alias), "image"),)
+            modalities = MODALITIES if custom_backend else (
+                next((m for m in ("transcription", "video", "music", "audio") if m in alias), "image"),)
             for modality in modalities:
                 if any(self._configs[name].type == btype
                        and (not custom_backend or name == custom_backend)
@@ -415,6 +442,9 @@ class Registry:
                 models.append({"id": m, "provider": name, "modality": "audio"})
             for m in prov.music_models:
                 models.append({"id": m, "provider": name, "modality": "music"})
+            if getattr(prov, "supports_transcription", False):
+                for m in getattr(prov, "transcription_models", []):
+                    models.append({"id": m, "provider": name, "modality": "transcription"})
         return models
 
     def list_public_models(self, key: KeyConfig | None = None) -> list[dict[str, str]]:
@@ -524,6 +554,9 @@ class Registry:
             if modality == "image":
                 default = key.default_image_backend
                 default_tag = key.default_image_tag
+            elif modality == "transcription":
+                default = key.default_transcription_backend
+                default_tag = key.default_transcription_tag
             elif modality == "audio":
                 default = key.default_audio_backend
                 default_tag = key.default_audio_tag
@@ -747,7 +780,7 @@ class Registry:
         # A slash may be part of a native upstream id (e.g. OpenRouter).
         # An explicitly advertised id takes precedence over legacy type/id syntax.
         if any(model in self._modality_models(self._backends[name], modality)
-               for name in usable for modality in ("image", "video", "music", "audio")):
+               for name in usable for modality in MODALITIES):
             return None, model
         if "/" in model:
             prefix, rest = model.split("/", 1)
@@ -837,6 +870,8 @@ class Registry:
     # -- helpers ------------------------------------------------------------ #
 
     def _serves_modality(self, prov: Provider, modality: str) -> bool:
+        if modality == "transcription":
+            return getattr(prov, "supports_transcription", False)
         if modality == "audio":
             return prov.supports_audio
         if modality == "image":
@@ -848,6 +883,8 @@ class Registry:
     def _key_default_backend(self, key: KeyConfig | None, modality: str) -> str | None:
         if not key:
             return None
+        if modality == "transcription":
+            return key.default_transcription_backend
         if modality == "audio":
             return key.default_audio_backend
         if modality == "image":
@@ -859,6 +896,8 @@ class Registry:
     def _key_default_tag(self, key: KeyConfig | None, modality: str) -> str | None:
         if not key:
             return None
+        if modality == "transcription":
+            return key.default_transcription_tag
         if modality == "audio":
             return key.default_audio_tag
         if modality == "image":
@@ -895,4 +934,10 @@ class Registry:
         prov = self.get(name)
         if not isinstance(prov, AudioProvider):
             raise ProviderNotFoundError(f"Backend '{name}' does not support audio generation.")
+        return prov
+
+    def transcription_provider(self, name: str) -> TranscriptionProvider:
+        prov = self.get(name)
+        if not isinstance(prov, TranscriptionProvider):
+            raise ProviderNotFoundError(f"Backend '{name}' does not support transcription.")
         return prov

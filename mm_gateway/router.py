@@ -29,6 +29,8 @@ from mm_gateway.schemas.image import UnifiedImageRequest
 from mm_gateway.schemas.music import UnifiedMusicRequest
 from mm_gateway.schemas.video import UnifiedVideoRequest
 from mm_gateway.schemas.audio import UnifiedAudioRequest, UnifiedVoiceDesignRequest, UnifiedVoiceRequest
+from mm_gateway.recordings import RECORDING_EXTENSIONS
+from mm_gateway.schemas.transcription import UnifiedTranscriptionRequest
 
 _TEXT = "text"
 _IMAGE = "image"
@@ -77,6 +79,16 @@ class RequestProfile:
     file_format: str | None = None
     speed: float | None = None
     wants_instructions: bool = False
+    # Transcription: the recording (length and size when known, container) and what the transcript should carry.
+    input_audio_seconds: float | None = None
+    input_audio_bytes: int | None = None
+    input_format: str | None = None
+    timestamps: str | None = None
+    wants_diarization: bool = False
+    max_speakers: int | None = None
+    wants_prompt: bool = False
+    keyterm_count: int = 0
+    language: str | None = None
 
 
 def _image_profile(request: UnifiedImageRequest) -> RequestProfile:
@@ -181,8 +193,21 @@ def _music_profile(request: UnifiedMusicRequest) -> RequestProfile:
     )
 
 
+def _transcription_profile(request: UnifiedTranscriptionRequest) -> RequestProfile:
+    p = request.parameters
+    return RequestProfile(
+        modality="transcription", input_modalities={_AUDIO},
+        input_audio_seconds=request.audio_seconds, input_audio_bytes=request.audio_bytes,
+        input_format=RECORDING_EXTENSIONS.get(request.audio_mime or ""),
+        timestamps=p.timestamps, wants_diarization=bool(p.diarization), max_speakers=p.max_speakers,
+        wants_prompt=bool(p.prompt), keyterm_count=len(p.keyterms or ()), language=p.language,
+    )
+
+
 def profile_for(request: Any) -> RequestProfile:
-    """Build the router input profile for media generation or voice cloning."""
+    """Build the router input profile for media generation, voice cloning or transcription."""
+    if isinstance(request, UnifiedTranscriptionRequest):
+        return _transcription_profile(request)
     if isinstance(request, UnifiedVoiceRequest):
         # A prompt clip steers the clone; only the speaker's recordings count against the sample ceiling.
         return RequestProfile(modality="audio", input_modalities={_AUDIO},
@@ -227,6 +252,43 @@ class _Score:
     model_index: int
 
 
+def _transcription_fits(profile: RequestProfile, limits: ModelLimits) -> tuple[bool, int]:
+    """A recording fits a model unless it is documented to be too long, too large or of another container, or the
+    model is documented to lack what the transcript should carry. Each documented capability asked for is a hit."""
+    hits = 0
+    if profile.input_audio_seconds is not None and limits.max_input_duration_seconds is not None \
+            and profile.input_audio_seconds > limits.max_input_duration_seconds:
+        return False, 0
+    if profile.input_audio_bytes is not None and limits.max_input_bytes is not None \
+            and profile.input_audio_bytes > limits.max_input_bytes:
+        return False, 0
+    if profile.input_format and limits.supported_input_formats \
+            and profile.input_format not in limits.supported_input_formats:
+        return False, 0
+    if profile.language and limits.supported_languages:
+        if profile.language.split("-", 1)[0].lower() not in limits.supported_languages:
+            return False, 0
+        hits += 1
+    wants = [
+        (profile.timestamps is not None, limits.supports_segment_timestamps),
+        (profile.timestamps == "word", limits.supports_word_timestamps),
+        (profile.wants_diarization, limits.supports_diarization),
+        (profile.wants_prompt, limits.supports_prompt),
+        (profile.keyterm_count > 0, limits.supports_keyterms),
+    ]
+    for wanted, supported in wants:
+        if wanted and supported is False:
+            return False, 0
+        if wanted and supported:
+            hits += 1
+    if profile.max_speakers is not None and limits.max_speakers is not None \
+            and profile.max_speakers > limits.max_speakers:
+        return False, 0
+    if limits.max_keyterms is not None and profile.keyterm_count > limits.max_keyterms:
+        return False, 0
+    return True, hits
+
+
 def _fits(profile: RequestProfile, limits: ModelLimits) -> tuple[bool, int]:
     """Return ``(fits, optional_hits)`` for a profile against a model's limits.
 
@@ -235,6 +297,8 @@ def _fits(profile: RequestProfile, limits: ModelLimits) -> tuple[bool, int]:
     that natively honor the request's dimensions/duration/roles).
     """
     optional_hits = 0
+    if profile.modality == "transcription":
+        return _transcription_fits(profile, limits)
     if profile.wants_voice_clone:
         if limits.supports_voice_cloning is not True:
             return False, 0

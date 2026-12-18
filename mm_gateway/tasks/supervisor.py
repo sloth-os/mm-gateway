@@ -29,6 +29,7 @@ from mm_gateway.schemas.image import UnifiedImageTask
 from mm_gateway.schemas.music import UnifiedMusicTask
 from mm_gateway.schemas.video import UnifiedVideoTask
 from mm_gateway.schemas.audio import UnifiedAudioTask, UnifiedVoiceTask
+from mm_gateway.schemas.transcription import UnifiedTranscriptionTask
 
 log = get_logger("task.supervisor")
 
@@ -39,6 +40,7 @@ TaskT = TypeVar(
     UnifiedMusicTask,
     UnifiedAudioTask,
     UnifiedVoiceTask,
+    UnifiedTranscriptionTask,
 )
 TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled", "expired"})
 _MAX_CONSECUTIVE_POLL_ERRORS = 3

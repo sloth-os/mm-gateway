@@ -1,4 +1,4 @@
-"""Azure Text to Speech through the official Cognitive Services Speech SDK."""
+"""Azure Text to Speech through the official Cognitive Services Speech SDK, and fast transcription over REST."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 
 from mm_gateway.core.exceptions import ProviderNotConfiguredError, ProviderRequestError
 from mm_gateway.providers._speech import SpeechAudioTaskMixin, inline_audio
+from mm_gateway.providers._transcription_azure import AzureTranscriptionMixin
 from mm_gateway.schemas.api import AudioParameters
 from mm_gateway.schemas.audio import AudioUsage, UnifiedAudioRequest, UnifiedVoiceRequest
 
@@ -29,7 +30,7 @@ _OPUS_RATES = {16000: "16Khz", 24000: "24Khz", 48000: "48Khz"}
 _SSML_MAX_BYTES = 64 * 1024
 
 
-class AzureProvider(SpeechAudioTaskMixin):
+class AzureProvider(SpeechAudioTaskMixin, AzureTranscriptionMixin):
     name = "azure"
     # Azure selects a voice rather than accepting a model id on the SDK call.
     audio_models = ["azure-tts"]

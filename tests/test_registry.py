@@ -204,7 +204,8 @@ def test_builtin_aliases_follow_documented_successors():
     for alias, (provider_type, model) in _MODEL_ALIASES.items():
         cls = getattr(importlib.import_module(f"mm_gateway.providers.{provider_type}"),
                       _PROVIDER_CLASSES[provider_type])
-        modality = next(m for m in ("image", "video", "music", "audio") if model in getattr(cls, f"{m}_models"))
+        modality = next(m for m in ("image", "video", "music", "audio", "transcription")
+                        if model in getattr(cls, f"{m}_models"))
         limits = catalog.limits_for(model, modality)
         if limits.lifecycle(catalog.today()) == "retired":
             assert limits.replacement is None, f"{alias} -> {model} is retired; use {limits.replacement}"

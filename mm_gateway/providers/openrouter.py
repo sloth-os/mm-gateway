@@ -22,6 +22,7 @@ from mm_gateway.providers._dimensions import (
 )
 from mm_gateway.providers._http import make_client, request_json
 from mm_gateway.providers._sync_image import SyncImageTaskMixin
+from mm_gateway.providers._transcription_openrouter import OpenRouterTranscriptionMixin
 from mm_gateway.schemas.image import (
     ImageData,
     ImageUsage,
@@ -40,7 +41,7 @@ _STATUS_MAP = {
 }
 
 
-class OpenRouterProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
+class OpenRouterProvider(OpenRouterTranscriptionMixin, SyncImageTaskMixin, ImageProvider, VideoProvider):
     name = "openrouter"
     # OpenRouter's catalogue is dynamic; models are resolved at request time.
     image_models: ClassVar[list[str]] = []

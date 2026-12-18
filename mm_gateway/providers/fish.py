@@ -29,6 +29,7 @@ from mm_gateway.observability.httplog import backend_event_hooks
 from mm_gateway.providers._http import proxy_kwargs
 from mm_gateway.providers._speech import CreatedVoice, SpeechDesignMixin, SpeechTaskMixin, inline_audio, preview_audio
 from mm_gateway.providers._speech_media import load_voice_sample
+from mm_gateway.providers._transcription_fish import FishTranscriptionMixin
 from mm_gateway.schemas.audio import AudioUsage, UnifiedAudioRequest, UnifiedVoiceDesignRequest, UnifiedVoiceRequest
 
 _API = "https://api.fish.audio"
@@ -77,7 +78,7 @@ def _wav(blob: bytes) -> tuple[bytes, int | None, int | None, float | None]:
     return blob, rate, channels, None
 
 
-class FishAudioProvider(SpeechDesignMixin, SpeechTaskMixin):
+class FishAudioProvider(SpeechDesignMixin, SpeechTaskMixin, FishTranscriptionMixin):
     name = "fish"
     # s3-pro-free (S3 Pro at $0 under fair-use limits, for testing and prototyping) is served only when configured
     # (extra.audio_model or models.audio), so cost-optimized routing never moves production speech to it on its own.

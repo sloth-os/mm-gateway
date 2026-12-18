@@ -24,7 +24,7 @@ class TaskRecord:
     provider: str
     model: str
     owner_key_id: str
-    modality: Literal["image", "video", "music", "audio", "voice"]
+    modality: Literal["image", "video", "music", "audio", "voice", "transcription"]
     provider_task_id: str | None = None
     created_at: int = field(default_factory=lambda: int(time.time()))
     metadata: dict[str, Any] = field(default_factory=dict)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import PlainTextResponse
@@ -10,7 +10,7 @@ from fastapi.responses import PlainTextResponse
 from mm_gateway.config import KeyConfig
 from mm_gateway.observability.metrics import render_prometheus
 from mm_gateway.observability.selection import STORE as SELECTION_STORE
-from mm_gateway.schemas.api import HealthResponse, ModelLimitsListResponse, ModelListResponse
+from mm_gateway.schemas.api import HealthResponse, Modality, ModelLimitsListResponse, ModelListResponse
 from mm_gateway.server.auth import get_api_key
 from mm_gateway.server.routes._resources import (
     IfNoneMatchHeader,
@@ -53,8 +53,8 @@ async def list_models(
     request: Request,
     key: Annotated[KeyConfig, Depends(get_api_key)],
     modality: Annotated[
-        Literal["image", "video", "music", "audio"] | None,
-        Query(description="Filter models by output modality."),
+        Modality | None,
+        Query(description="Filter models by modality (what the model makes; `transcription`: transcripts)."),
     ] = None,
     authorization: Annotated[
         str | None,
@@ -108,8 +108,8 @@ async def list_model_limits(
     request: Request,
     key: Annotated[KeyConfig, Depends(get_api_key)],
     modality: Annotated[
-        Literal["image", "video", "music", "audio"] | None,
-        Query(description="Filter models by output modality."),
+        Modality | None,
+        Query(description="Filter models by modality (what the model makes; `transcription`: transcripts)."),
     ] = None,
     authorization: Annotated[
         str | None,

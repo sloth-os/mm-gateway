@@ -179,9 +179,10 @@ async def test_lists_all_gateway_tools(mcp_app):
     async with _client(mcp_app, "alice-token") as sess:
         tools = await sess.list_tools()
     names = sorted(t.name for t in tools.tools)
-    assert names == ["create_audio", "create_image", "create_music", "create_video", "create_voice",
-                     "design_voice", "estimate_cost", "get_audio", "get_image", "get_music", "get_usage",
-                     "get_video", "get_voice", "list_model_limits", "list_models", "list_voices"]
+    assert names == ["create_audio", "create_image", "create_music", "create_transcription", "create_video",
+                     "create_voice", "design_voice", "estimate_cost", "get_audio", "get_image", "get_music",
+                     "get_transcription", "get_usage", "get_video", "get_voice", "list_model_limits", "list_models",
+                     "list_voices"]
 
 
 async def test_create_tool_schemas_are_provider_neutral(mcp_app):

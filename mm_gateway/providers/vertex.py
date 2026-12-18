@@ -79,6 +79,7 @@ from mm_gateway.providers._lyria import (
 )
 from mm_gateway.providers._omni import TASK_PREFIX, omni_body, omni_model, omni_task
 from mm_gateway.providers._sync_image import SyncImageTaskMixin
+from mm_gateway.providers._transcription_vertex import VertexTranscriptionMixin
 from mm_gateway.schemas.music import MusicUsage, UnifiedMusicRequest, UnifiedMusicTask
 from mm_gateway.schemas.video import UnifiedVideoRequest, UnifiedVideoTask
 
@@ -102,13 +103,14 @@ _DEFAULT_LOCATION = "global"
 _IMAGE_TIMEOUT_MS = 300_000   # 5 min — Imagen generate_content.
 _VIDEO_TIMEOUT_MS = 900_000   # 15 min — Veo long-running video generation.
 _MUSIC_TIMEOUT_MS = 240_000   # 4 min — Lyria synchronous Interactions call.
+_TRANSCRIPTION_TIMEOUT_MS = 900_000   # 15 min — a long recording transcribed in one generate_content call.
 
 # In-memory store for the synchronous Lyria "tasks". Single-process only.
 _MUSIC_TASKS: dict[str, dict[str, Any]] = {}
 
 
 class VertexProvider(
-    SyncImageTaskMixin, GenaiImageVideoMixin, ImageProvider, VideoProvider, MusicProvider
+    VertexTranscriptionMixin, SyncImageTaskMixin, GenaiImageVideoMixin, ImageProvider, VideoProvider, MusicProvider
 ):
     name = "vertex"
     # Vertex serves the same model ids as AI Studio (Imagen/Veo/Lyria).
@@ -160,6 +162,18 @@ class VertexProvider(
         # synchronous but a full song can take well over the SDK/httpx 5s
         # default — without it the Interactions call times out client-side).
         self._client_music = self._build_vertex_client(credentials, project, location, music_base, _MUSIC_TIMEOUT_MS, proxy_url)
+        # Transcription's client is built on first use (see ``_client_transcription``).
+        self._transcription_client_args = (credentials, project, location,
+                                           backend.extra.get("transcription_base_url") or image_base,
+                                           _TRANSCRIPTION_TIMEOUT_MS, proxy_url)
+        self._transcription_client = None
+
+    @property
+    def _client_transcription(self):
+        """The client transcription asks a Gemini model through: a long recording may take minutes."""
+        if self._transcription_client is None:
+            self._transcription_client = self._build_vertex_client(*self._transcription_client_args)
+        return self._transcription_client
 
     @staticmethod
     def _resolve_credentials(backend) -> tuple[Any, str | None, str | None]:

@@ -313,7 +313,7 @@ class ManagementService:
                              "configured": cfg.configured or (provider is not None and cfg.type in registry.provider_factories), "active": provider is not None,
                              "tags": cfg.tags, "accounts": registry._backend_accounts.get(cfg.name, []),
                              "models": {m: list(getattr(provider, f"{m}_models", []))
-                                        for m in ("image", "video", "music", "audio")}})
+                                        for m in ("image", "video", "music", "audio", "transcription")}})
         return {"status": "ok", "version": self.app.version,
                 "uptime_seconds": time.monotonic() - self.started_at, "revision": self.revision,
                 "persistent": bool(settings.management_config_path), "metrics_enabled": settings.enable_metrics,

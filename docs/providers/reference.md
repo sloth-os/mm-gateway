@@ -18,6 +18,58 @@ any explicit proxy — HTTP or SOCKS — through `aiohttp-socks`. See the README
 
 ---
 
+## Transcription adapters (speech-to-text)
+
+Every transcription adapter (`mm_gateway/providers/_transcription_*.py`) accepts a task at once and runs one upstream
+transcription in the background monitor (`TranscriptionTaskMixin`); queued upstream jobs (Model Studio, Doubao
+Speech) are polled until they end. Plain `httpx` through the gateway's client (outbound proxy, request log) except
+Fish Audio (its SDK) and Vertex AI (google-genai). Recordings are read with the voice-sample downloader's protections
+(public addresses only, pinned IP, no provider credentials, bounded size) when a provider takes no URL. See
+[the transcription design](../design/transcription.md) for the models, limits and prices.
+
+- **openai**: `POST {base}/audio/transcriptions` multipart (`file` named `recording.<ext>`, `model`, `language` or
+  `languages[]` for `gpt-transcribe` (`zh-tw`/`zh-cn`/`zh-hk`), `prompt`, `keywords[]`, `response_format`
+  `json` / `verbose_json` + `timestamp_granularities[]` (whisper-1) / `diarized_json` + `chunking_strategy=auto`
+  (diarize model)). Usage `{type: duration, seconds}` or `{type: tokens, ...}`.
+- **xai**: `POST {host}/v1/stt` multipart: `model`, `language`, `diarize`, repeated `keyterm`, then `file` (last) or
+  `url`. Response `text`, `language`, `duration`, `words[{text,start,end,speaker}]`.
+- **openrouter**: `POST {base}/audio/transcriptions` JSON: `model` (`author/slug`), `input_audio{data, format}`,
+  `language` (ISO 639-1), `prompt`, `response_format`, `timestamp_granularities`, `diarize`, `keyterms`. `usage.cost`
+  becomes the task's provider-reported cost.
+- **elevenlabs**: `POST {base}/v1/speech-to-text` multipart (`xi-api-key`): `model_id`, `file` or `source_url`,
+  `language_code`, `diarize`, `num_speakers`, repeated `keyterms`, `tag_audio_events=false`, `timestamps_granularity`
+  `none`/`word`. Words of type `word` only; `exp(logprob)` is the confidence.
+- **fish**: SDK `asr.transcribe(audio, model, language, include_timestamps, tag_audio_events=False, diarize,
+  max_speakers, keyterms, request_options={"timeout": 900})` → MessagePack `POST /v1/asr` with the `model` header.
+  Pro models: `segments` are words, `speaker_turns` the segments; `<|speaker:N|>` markers stripped from `text`.
+- **minimax**: `POST {host}/v1/speech_to_text` multipart (`model`, `file`, `response_format` `json` /
+  `verbose_json`, `timestamp_level=word`), optional `language` header (`yue` for zh-HK, `fil` for tl).
+- **google**: `POST {host}/v1beta/models/{model}:generateContent` (`x-goog-api-key`): one `inlineData` part (≤20 MB)
+  or `fileData` from a resumable Files API upload (`/upload/v1beta/files`, deleted after), and
+  `generationConfig.audioTranscriptionConfig{languageCodes, customVocabulary, wordTimestamp, diarization}`. Parts
+  `audioTranscription{text, speakerLabel, languageCode, words[{word, startOffset, endOffset}]}`.
+- **vertex**: `client.aio.models.generate_content(model, contents=[Part.from_bytes(audio), Part.from_text(
+  instructions)], config=GenerateContentConfig(temperature=0, response_mime_type="application/json",
+  response_schema=..., audio_timestamp=...))` on a lazily built 15-minute client.
+- **azure**: `POST https://{region}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe?api-version=
+  2025-10-15` (or the resource's HTTPS endpoint), `Ocp-Apim-Subscription-Key`, multipart `audio` + `definition`
+  (`locales`, `diarization{enabled, maxSpeakers}`, `phraseList{phrases}`, `profanityFilterMode: None`, `audioUrl`,
+  `enhancedMode{enabled, task, prompt}` for LLM Speech or `{enabled, model: MAI-Transcribe-*, modelOptions}`).
+- **dashscope**: short: `POST {base}/services/aigc/multimodal-generation/generation` with `X-DashScope-SSE: enable`
+  (`input_audio.data` data URI, `input_text` context messages, `parameters{format, language_hints, vocabulary,
+  speaker_diarization_enabled}`; Qwen3-ASR: `content[{audio}]` + `asr_options`), finished sentences collected from
+  the stream. Long: `POST {base}/services/audio/asr/transcription` (`X-DashScope-Async: enable`, `file_urls`,
+  `parameters{channel_id, language_hints, diarization_enabled, speaker_count, vocabulary}`) → `GET {base}/tasks/{id}`
+  → the `transcription_url` result file (read without the key). Inline recordings: `GET {base}/uploads?action=
+  getPolicy`, a form POST to `upload_host`, then `oss://` with `X-DashScope-OssResourceResolve: enable`.
+- **volcengine**: Doubao Speech `POST {openspeech}/api/v3/auc/bigmodel/submit` then `/query` (same
+  `X-Api-Request-Id`), or `/recognize/flash`; headers `X-Api-Key` (or `X-Api-App-Key` + `X-Api-Access-Key`),
+  `X-Api-Resource-Id` (the model id), `X-Api-Sequence: -1`; status in `X-Api-Status-Code` (20000000 done, 20000001/2
+  waiting, 20000003 silence). Ark: `POST {ark}/chat/completions` with an `input_audio{data, format}` part and the
+  JSON-transcript instructions.
+
+---
+
 ## openai — `openai` v2.53.0
 
 - **Speech and custom voices** use a separate authenticated REST transport:

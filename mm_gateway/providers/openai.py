@@ -1,4 +1,4 @@
-"""OpenAI provider — DALL·E / GPT-Image (image) and Sora (video)."""
+"""OpenAI provider — DALL·E / GPT-Image (image), Sora (video), speech and transcription."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from mm_gateway.providers._dimensions import pixel_size
 from mm_gateway.providers._http import proxy_kwargs
 from mm_gateway.providers._sync_image import SyncImageTaskMixin
 from mm_gateway.providers._speech_openai import OpenAISpeechMixin
+from mm_gateway.providers._transcription_openai import OpenAITranscriptionMixin
 from mm_gateway.schemas.image import (
     ImageData,
     ImageUsage,
@@ -32,7 +33,7 @@ def _logged_httpx(proxy_url: str | None = None) -> httpx.AsyncClient:
     return httpx.AsyncClient(event_hooks=backend_event_hooks(), **proxy_kwargs(proxy_url))
 
 
-class OpenAIProvider(OpenAISpeechMixin, SyncImageTaskMixin, ImageProvider, VideoProvider):
+class OpenAIProvider(OpenAISpeechMixin, OpenAITranscriptionMixin, SyncImageTaskMixin, ImageProvider, VideoProvider):
     name = "openai"
     image_models: ClassVar[list[str]] = [
         "gpt-image-2.5-sunburst",

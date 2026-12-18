@@ -411,7 +411,8 @@
                 "image",
                 "video",
                 "music",
-                "audio"
+                "audio",
+                "transcription"
               ]
             },
             "title": "Models",
@@ -659,7 +660,8 @@
                 "image",
                 "video",
                 "music",
-                "audio"
+                "audio",
+                "transcription"
               ],
               "type": "string"
             },
@@ -768,7 +770,8 @@
               "image",
               "video",
               "music",
-              "audio"
+              "audio",
+              "transcription"
             ],
             "title": "Modality",
             "type": "string"
@@ -1407,7 +1410,8 @@
                     "image",
                     "video",
                     "music",
-                    "audio"
+                    "audio",
+                    "transcription"
                   ]
                 },
                 "type": "object"
@@ -1578,6 +1582,28 @@
               }
             ],
             "title": "Default Music Tag"
+          },
+          "default_transcription_backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Transcription Backend"
+          },
+          "default_transcription_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Transcription Tag"
           },
           "default_video_backend": {
             "anyOf": [
@@ -1806,7 +1832,8 @@
               "video",
               "music",
               "audio",
-              "voice"
+              "voice",
+              "transcription"
             ],
             "title": "Modality",
             "type": "string"
@@ -2155,7 +2182,8 @@
               "image",
               "video",
               "music",
-              "audio"
+              "audio",
+              "transcription"
             ],
             "title": "Modality",
             "type": "string"
@@ -2193,7 +2221,8 @@
               "image",
               "video",
               "music",
-              "audio"
+              "audio",
+              "transcription"
             ],
             "title": "Modality",
             "type": "string"
@@ -2266,7 +2295,8 @@
               "image",
               "video",
               "music",
-              "audio"
+              "audio",
+              "transcription"
             ],
             "title": "Modality",
             "type": "string"
@@ -3707,6 +3737,484 @@
         "title": "TextInput",
         "type": "object"
       },
+      "TranscriptSegment": {
+        "additionalProperties": true,
+        "properties": {
+          "end_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Seconds"
+          },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker"
+          },
+          "start_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Seconds"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TranscriptSegment",
+        "type": "object"
+      },
+      "TranscriptWord": {
+        "additionalProperties": true,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0-1, where the provider reports it.",
+            "title": "Confidence"
+          },
+          "end_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Seconds"
+          },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker"
+          },
+          "start_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Seconds"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TranscriptWord",
+        "type": "object"
+      },
+      "TranscriptionAudioInput": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 86400.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recording's length in seconds, when known. The gateway measures inline WAV, MP3, FLAC, Ogg and MP4/M4A recordings itself. The length rules out models whose limit it exceeds and prices the estimate; the provider's reported length settles the cost.",
+            "title": "Duration Seconds"
+          },
+          "type": {
+            "const": "audio",
+            "title": "Type",
+            "type": "string"
+          },
+          "uri": {
+            "description": "The recording: an HTTP(S) URL, or a base64 audio (or video) data URI of up to 100 MiB.",
+            "format": "uri",
+            "minLength": 1,
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "uri"
+        ],
+        "title": "TranscriptionAudioInput",
+        "type": "object"
+      },
+      "TranscriptionOutput": {
+        "additionalProperties": true,
+        "properties": {
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recording's length.",
+            "title": "Duration Seconds"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The language spoken, as the provider detected or was told.",
+            "title": "Language"
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TranscriptSegment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `timestamps` or `diarization`: the transcript in timed segments.",
+            "title": "Segments"
+          },
+          "text": {
+            "description": "The whole transcript.",
+            "title": "Text",
+            "type": "string"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TranscriptWord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `timestamps: word`: each word, timed.",
+            "title": "Words"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TranscriptionOutput",
+        "type": "object"
+      },
+      "TranscriptionParameters": {
+        "additionalProperties": false,
+        "properties": {
+          "diarization": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Label each segment (and word) with its speaker (`speaker_0`, `speaker_1`, ...).",
+            "title": "Diarization"
+          },
+          "keyterms": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "pattern": ".*\\S.*",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Words and phrases to recognize: names, products, jargon.",
+            "title": "Keyterms"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "description": "ISO 639 language code, optionally with a region (`en`, `en-GB`).",
+                "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The spoken language (`en`, `zh`, `pt-BR`). Omitted, the model detects it.",
+            "title": "Language"
+          },
+          "max_speakers": {
+            "anyOf": [
+              {
+                "maximum": 32.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most speakers to tell apart; needs `diarization`.",
+            "title": "Max Speakers"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "pattern": ".*\\S.*",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Context for the transcript: the topic, names and their spelling, or the style to follow.",
+            "title": "Prompt"
+          },
+          "timestamps": {
+            "anyOf": [
+              {
+                "enum": [
+                  "segment",
+                  "word"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`segment`: the transcript in timed segments; `word`: timed segments and words.",
+            "title": "Timestamps"
+          }
+        },
+        "required": [],
+        "title": "TranscriptionParameters",
+        "type": "object"
+      },
+      "TranscriptionRequest": {
+        "additionalProperties": false,
+        "example": {
+          "input": [
+            {
+              "type": "audio",
+              "uri": "https://cdn.example.test/calls/support-0142.mp3"
+            }
+          ],
+          "model": "gateway-transcription-pro",
+          "parameters": {
+            "diarization": true,
+            "language": "en",
+            "timestamps": "segment"
+          }
+        },
+        "properties": {
+          "input": {
+            "description": "The one recording to transcribe.",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptionAudioInput"
+            },
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Input",
+            "type": "array"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Client-owned metadata returned unchanged with the task.",
+            "title": "Metadata",
+            "type": "object"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Model id returned by GET /v1/models, or omit / set to `auto` to let the gateway auto-route to a backend whose limits fit the request's input (modalities, dimensions, duration, ...).",
+            "title": "Model"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/TranscriptionParameters"
+          },
+          "routing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutingDirective"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "title": "TranscriptionRequest",
+        "type": "object"
+      },
+      "TranscriptionTaskResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "links": {
+            "$ref": "#/components/schemas/ResourceLinks"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "object": {
+            "const": "transcription",
+            "default": "transcription",
+            "title": "Object",
+            "type": "string"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptionOutput"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "routing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutingInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "model",
+          "status",
+          "created_at",
+          "links"
+        ],
+        "title": "TranscriptionTaskResponse",
+        "type": "object"
+      },
       "Usage": {
         "additionalProperties": true,
         "description": "Provider-neutral usage fields shared by all three modalities.",
@@ -4958,7 +5466,7 @@
     }
   },
   "info": {
-    "description": "Provider-neutral image, video, music, speech and voice cloning gateway.",
+    "description": "Provider-neutral image, video, music, speech, voice cloning and transcription gateway.",
     "title": "mm-gateway",
     "version": "0.1.0"
   },
@@ -11476,7 +11984,8 @@
                     "video",
                     "music",
                     "audio",
-                    "voice"
+                    "voice",
+                    "transcription"
                   ],
                   "type": "string"
                 },
@@ -11851,7 +12360,7 @@
         "operationId": "listModels",
         "parameters": [
           {
-            "description": "Filter models by output modality.",
+            "description": "Filter models by modality (what the model makes; `transcription`: transcripts).",
             "in": "query",
             "name": "modality",
             "required": false,
@@ -11862,7 +12371,8 @@
                     "image",
                     "video",
                     "music",
-                    "audio"
+                    "audio",
+                    "transcription"
                   ],
                   "type": "string"
                 },
@@ -11870,7 +12380,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter models by output modality.",
+              "description": "Filter models by modality (what the model makes; `transcription`: transcripts).",
               "title": "Modality"
             }
           },
@@ -12197,7 +12707,7 @@
         "operationId": "listModelLimits",
         "parameters": [
           {
-            "description": "Filter models by output modality.",
+            "description": "Filter models by modality (what the model makes; `transcription`: transcripts).",
             "in": "query",
             "name": "modality",
             "required": false,
@@ -12208,7 +12718,8 @@
                     "image",
                     "video",
                     "music",
-                    "audio"
+                    "audio",
+                    "transcription"
                   ],
                   "type": "string"
                 },
@@ -12216,7 +12727,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter models by output modality.",
+              "description": "Filter models by modality (what the model makes; `transcription`: transcripts).",
               "title": "Modality"
             }
           },
@@ -13439,6 +13950,896 @@
         "summary": "Retrieve a music task",
         "tags": [
           "music"
+        ]
+      }
+    },
+    "/v1/transcriptions": {
+      "post": {
+        "operationId": "createTranscription",
+        "parameters": [
+          {
+            "description": "Client-generated key used to safely retry this create request. Reuse with a different body returns 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Client-generated key used to safely retry this create request. Reuse with a different body returns 409.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranscriptionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "created_at": "2026-12-17T12:00:00Z",
+                  "id": "trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                  "links": {
+                    "self": "https://gateway.example.test/v1/transcriptions/trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P"
+                  },
+                  "metadata": {},
+                  "model": "gateway-transcription-pro",
+                  "object": "transcription",
+                  "outputs": [],
+                  "status": "pending"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionTaskResponse"
+                }
+              }
+            },
+            "description": "Transcription accepted.",
+            "headers": {
+              "ETag": {
+                "description": "Version identifier for conditional polling.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Idempotency-Replayed": {
+                "description": "true when the response replays an earlier create request.",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "Link": {
+                "description": "Canonical task URL with rel=\"self\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "Canonical URL of the created task resource.",
+                "schema": {
+                  "format": "uri",
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Suggested number of seconds before polling again.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Invalid request",
+                    "value": {
+                      "code": "invalid_request_error",
+                      "detail": "The routing profile is unavailable.",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 400,
+                      "title": "Invalid Request Error",
+                      "type": "urn:mm-gateway:problem:invalid_request_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Invalid request (invalid_request_error / unsupported_feature)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Missing API key",
+                    "value": {
+                      "code": "unauthorized",
+                      "detail": "Missing API key. Send an 'Authorization: Bearer <token>' header.",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 401,
+                      "title": "Unauthorized",
+                      "type": "urn:mm-gateway:problem:unauthorized"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Missing or unknown API key (unauthorized)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Forbidden",
+                    "value": {
+                      "code": "forbidden",
+                      "detail": "The API key is not allowed to perform this request.",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 403,
+                      "title": "Forbidden",
+                      "type": "urn:mm-gateway:problem:forbidden"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Key not allowed to perform the request (forbidden)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Unknown task",
+                    "value": {
+                      "code": "task_not_found",
+                      "detail": "image task img_unknown not found",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 404,
+                      "title": "Task Not Found",
+                      "type": "urn:mm-gateway:problem:task_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Model or task not found."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Idempotency conflict",
+                    "value": {
+                      "code": "idempotency_conflict",
+                      "detail": "The Idempotency-Key was already used with a different request.",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 409,
+                      "title": "Idempotency Conflict",
+                      "type": "urn:mm-gateway:problem:idempotency_conflict"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Idempotency key conflicts with an earlier request."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Validation failed",
+                    "value": {
+                      "code": "validation_error",
+                      "detail": "Request validation failed.",
+                      "errors": [
+                        {
+                          "loc": [
+                            "body",
+                            "model"
+                          ],
+                          "msg": "Field required",
+                          "type": "missing"
+                        }
+                      ],
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 422,
+                      "title": "Validation Error",
+                      "type": "urn:mm-gateway:problem:validation_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Generation service error",
+                    "value": {
+                      "code": "generation_service_error",
+                      "detail": "The generation service returned an error.",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 502,
+                      "title": "Generation Service Error",
+                      "type": "urn:mm-gateway:problem:generation_service_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Generation service returned an error."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Generation service unavailable",
+                    "value": {
+                      "code": "generation_service_unavailable",
+                      "detail": "No generation service is available for this request.",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 503,
+                      "title": "Generation Service Unavailable",
+                      "type": "urn:mm-gateway:problem:generation_service_unavailable"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "No usable generation service is configured."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Generation service timeout",
+                    "value": {
+                      "code": "generation_service_timeout",
+                      "detail": "The generation service timed out.",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 504,
+                      "title": "Generation Service Timeout",
+                      "type": "urn:mm-gateway:problem:generation_service_timeout"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Generation service timed out."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Create a transcription task",
+        "tags": [
+          "transcription"
+        ]
+      }
+    },
+    "/v1/transcriptions/estimate": {
+      "post": {
+        "operationId": "estimateTranscription",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranscriptionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateResponse"
+                }
+              }
+            },
+            "description": "How auto mode would route the request, and its estimated cost."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Invalid request",
+                    "value": {
+                      "code": "invalid_request_error",
+                      "detail": "The routing profile is unavailable.",
+                      "instance": "/v1/transcriptions/estimate",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 400,
+                      "title": "Invalid Request Error",
+                      "type": "urn:mm-gateway:problem:invalid_request_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Invalid request (invalid_request_error / unsupported_feature)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Missing API key",
+                    "value": {
+                      "code": "unauthorized",
+                      "detail": "Missing API key. Send an 'Authorization: Bearer <token>' header.",
+                      "instance": "/v1/transcriptions/estimate",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 401,
+                      "title": "Unauthorized",
+                      "type": "urn:mm-gateway:problem:unauthorized"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Missing or unknown API key (unauthorized)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Forbidden",
+                    "value": {
+                      "code": "forbidden",
+                      "detail": "The API key is not allowed to perform this request.",
+                      "instance": "/v1/transcriptions/estimate",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 403,
+                      "title": "Forbidden",
+                      "type": "urn:mm-gateway:problem:forbidden"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Key not allowed to perform the request (forbidden)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Unknown task",
+                    "value": {
+                      "code": "task_not_found",
+                      "detail": "image task img_unknown not found",
+                      "instance": "/v1/transcriptions/estimate",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 404,
+                      "title": "Task Not Found",
+                      "type": "urn:mm-gateway:problem:task_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Model or task not found."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Validation failed",
+                    "value": {
+                      "code": "validation_error",
+                      "detail": "Request validation failed.",
+                      "errors": [
+                        {
+                          "loc": [
+                            "body",
+                            "model"
+                          ],
+                          "msg": "Field required",
+                          "type": "missing"
+                        }
+                      ],
+                      "instance": "/v1/transcriptions/estimate",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 422,
+                      "title": "Validation Error",
+                      "type": "urn:mm-gateway:problem:validation_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Generation service error",
+                    "value": {
+                      "code": "generation_service_error",
+                      "detail": "The generation service returned an error.",
+                      "instance": "/v1/transcriptions/estimate",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 502,
+                      "title": "Generation Service Error",
+                      "type": "urn:mm-gateway:problem:generation_service_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Generation service returned an error."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Generation service unavailable",
+                    "value": {
+                      "code": "generation_service_unavailable",
+                      "detail": "No generation service is available for this request.",
+                      "instance": "/v1/transcriptions/estimate",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 503,
+                      "title": "Generation Service Unavailable",
+                      "type": "urn:mm-gateway:problem:generation_service_unavailable"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "No usable generation service is configured."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Generation service timeout",
+                    "value": {
+                      "code": "generation_service_timeout",
+                      "detail": "The generation service timed out.",
+                      "instance": "/v1/transcriptions/estimate",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 504,
+                      "title": "Generation Service Timeout",
+                      "type": "urn:mm-gateway:problem:generation_service_timeout"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Generation service timed out."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Estimate a transcription request",
+        "tags": [
+          "transcription"
+        ]
+      }
+    },
+    "/v1/transcriptions/{transcription_id}": {
+      "get": {
+        "operationId": "getTranscription",
+        "parameters": [
+          {
+            "description": "Opaque transcription id.",
+            "in": "path",
+            "name": "transcription_id",
+            "required": true,
+            "schema": {
+              "description": "Opaque transcription id.",
+              "title": "Transcription Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Previously returned ETag; unchanged resources return 304.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Previously returned ETag; unchanged resources return 304.",
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "completed_at": "2026-12-17T12:00:03Z",
+                  "created_at": "2026-12-17T12:00:00Z",
+                  "id": "trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                  "links": {
+                    "self": "https://gateway.example.test/v1/transcriptions/trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P"
+                  },
+                  "metadata": {},
+                  "model": "gateway-transcription-pro",
+                  "object": "transcription",
+                  "outputs": [
+                    {
+                      "duration_seconds": 4.2,
+                      "language": "en",
+                      "segments": [
+                        {
+                          "end_seconds": 2.1,
+                          "speaker": "speaker_0",
+                          "start_seconds": 0.0,
+                          "text": "Thanks for calling. How can I help?"
+                        },
+                        {
+                          "end_seconds": 4.2,
+                          "speaker": "speaker_1",
+                          "start_seconds": 2.4,
+                          "text": "My order hasn't arrived."
+                        }
+                      ],
+                      "text": "Thanks for calling. How can I help?\nMy order hasn't arrived."
+                    }
+                  ],
+                  "status": "succeeded",
+                  "usage": {
+                    "cost": 0.000315,
+                    "cost_source": "usage",
+                    "currency": "USD",
+                    "input_duration_seconds": 4.2
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionTaskResponse"
+                }
+              }
+            },
+            "description": "Current transcription state.",
+            "headers": {
+              "ETag": {
+                "description": "Version identifier for conditional polling.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Canonical task URL with rel=\"self\".",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Suggested number of seconds before polling again.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged transcription."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Invalid request",
+                    "value": {
+                      "code": "invalid_request_error",
+                      "detail": "The routing profile is unavailable.",
+                      "instance": "/v1/transcriptions/{transcription_id}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 400,
+                      "title": "Invalid Request Error",
+                      "type": "urn:mm-gateway:problem:invalid_request_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Invalid request (invalid_request_error / unsupported_feature)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Missing API key",
+                    "value": {
+                      "code": "unauthorized",
+                      "detail": "Missing API key. Send an 'Authorization: Bearer <token>' header.",
+                      "instance": "/v1/transcriptions/{transcription_id}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 401,
+                      "title": "Unauthorized",
+                      "type": "urn:mm-gateway:problem:unauthorized"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Missing or unknown API key (unauthorized)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Forbidden",
+                    "value": {
+                      "code": "forbidden",
+                      "detail": "The API key is not allowed to perform this request.",
+                      "instance": "/v1/transcriptions/{transcription_id}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 403,
+                      "title": "Forbidden",
+                      "type": "urn:mm-gateway:problem:forbidden"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Key not allowed to perform the request (forbidden)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Unknown task",
+                    "value": {
+                      "code": "task_not_found",
+                      "detail": "image task img_unknown not found",
+                      "instance": "/v1/transcriptions/{transcription_id}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 404,
+                      "title": "Task Not Found",
+                      "type": "urn:mm-gateway:problem:task_not_found"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Model or task not found."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Validation failed",
+                    "value": {
+                      "code": "validation_error",
+                      "detail": "Request validation failed.",
+                      "errors": [
+                        {
+                          "loc": [
+                            "body",
+                            "model"
+                          ],
+                          "msg": "Field required",
+                          "type": "missing"
+                        }
+                      ],
+                      "instance": "/v1/transcriptions/{transcription_id}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 422,
+                      "title": "Validation Error",
+                      "type": "urn:mm-gateway:problem:validation_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Generation service error",
+                    "value": {
+                      "code": "generation_service_error",
+                      "detail": "The generation service returned an error.",
+                      "instance": "/v1/transcriptions/{transcription_id}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 502,
+                      "title": "Generation Service Error",
+                      "type": "urn:mm-gateway:problem:generation_service_error"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Generation service returned an error."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Generation service unavailable",
+                    "value": {
+                      "code": "generation_service_unavailable",
+                      "detail": "No generation service is available for this request.",
+                      "instance": "/v1/transcriptions/{transcription_id}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 503,
+                      "title": "Generation Service Unavailable",
+                      "type": "urn:mm-gateway:problem:generation_service_unavailable"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "No usable generation service is configured."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Generation service timeout",
+                    "value": {
+                      "code": "generation_service_timeout",
+                      "detail": "The generation service timed out.",
+                      "instance": "/v1/transcriptions/{transcription_id}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 504,
+                      "title": "Generation Service Timeout",
+                      "type": "urn:mm-gateway:problem:generation_service_timeout"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Generation service timed out."
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Retrieve a transcription task",
+        "tags": [
+          "transcription"
         ]
       }
     },

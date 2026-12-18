@@ -105,8 +105,9 @@ class BackendConfig:
             if not isinstance(self.models, dict):
                 raise ValueError("Backend models must be a modality-to-model-list mapping or null.")
             for modality, models in self.models.items():
-                if modality not in {"image", "video", "music", "audio"} or not isinstance(models, list):
-                    raise ValueError("Backend models must use image, video, music or audio model lists.")
+                if modality not in {"image", "video", "music", "audio", "transcription"} \
+                        or not isinstance(models, list):
+                    raise ValueError("Backend models must use image, video, music, audio or transcription model lists.")
                 if any(not _valid_model_id(model) for model in models) or len(models) != len(set(models)):
                     raise ValueError("Active model ids must be unique, nonempty and contain no whitespace.")
         if not isinstance(self.model_aliases, dict):
@@ -369,10 +370,12 @@ class KeyConfig:
     default_video_tag: str | None = None
     default_music_tag: str | None = None
     default_audio_tag: str | None = None
+    default_transcription_tag: str | None = None
     default_image_backend: str | None = None
     default_video_backend: str | None = None
     default_music_backend: str | None = None
     default_audio_backend: str | None = None
+    default_transcription_backend: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
     # Operator spend cap for this key (None = unlimited).
     budget: KeyBudget | None = None
@@ -503,6 +506,13 @@ class Settings:
                 return key.default_audio_backend
         return self.backends[0].name if self.backends else ""
 
+    @property
+    def default_transcription_provider(self) -> str:
+        for key in self.keys:
+            if key.default_transcription_backend:
+                return key.default_transcription_backend
+        return self.backends[0].name if self.backends else ""
+
     # -- loaders -------------------------------------------------------------- #
 
     @classmethod
@@ -555,10 +565,12 @@ class Settings:
                 default_video_tag=k.get("default_video_tag"),
                 default_music_tag=k.get("default_music_tag"),
                 default_audio_tag=k.get("default_audio_tag"),
+                default_transcription_tag=k.get("default_transcription_tag"),
                 default_image_backend=k.get("default_image_backend"),
                 default_video_backend=k.get("default_video_backend"),
                 default_music_backend=k.get("default_music_backend"),
                 default_audio_backend=k.get("default_audio_backend"),
+                default_transcription_backend=k.get("default_transcription_backend"),
                 extra=dict(k.get("extra") or {}),
                 budget=_key_budget(k.get("budget"), str(k["id"])),
                 enabled=_bool(k.get("enabled", True)),
@@ -911,6 +923,43 @@ class Settings:
                             existing.extra["audio_model"] = speech_model
                         if speech_base:
                             existing.extra["audio_base_url"] = speech_base
+        # Transcription (speech-to-text): <PROVIDER>_TRANSCRIPTION_* (also spelled _ASR_* or _STT_*; TRANSCRIPTION
+        # wins, then ASR). A key makes a transcription-only backend, <type>-transcription; without one, the backends
+        # already configured for the provider transcribe too, and _MODEL / _BASE_URL extend or redirect theirs.
+        for asr_type, prefix in _TRANSCRIPTION_ENV:
+            def asr_env(name: str, prefix: str = prefix) -> str | None:
+                return (_env(f"{prefix}_TRANSCRIPTION_{name}") or _env(f"{prefix}_ASR_{name}")
+                        or _env(f"{prefix}_STT_{name}"))
+
+            asr_key = asr_env("API_KEY")
+            asr_creds = _credential_list(asr_env("API_KEYS"))
+            if not asr_key and asr_creds:
+                asr_key = _cred_api_key(asr_creds[0])
+            asr_base, asr_model = asr_env("BASE_URL"), asr_env("MODEL")
+            asr_extra: dict[str, Any] = {"transcription_only": True}
+            if asr_type == "azure":
+                region = (asr_env("REGION") or _env("AZURE_AUDIO_REGION") or _env("AZURE_REGION")
+                          or _env("SPEECH_REGION"))
+                if region:
+                    asr_extra["region"] = region
+            for name, extra_key in _TRANSCRIPTION_EXTRA_ENV.get(asr_type, {}).items():
+                if value := asr_env(name):
+                    asr_extra[extra_key] = value
+            if asr_model:
+                asr_extra["transcription_model"] = asr_model
+            _with_outbound_proxy(asr_extra, asr_env("OUTBOUND_PROXY") or _env(f"{prefix}_OUTBOUND_PROXY"))
+            if asr_key:
+                backends.append(BackendConfig(
+                    name=f"{asr_type}-transcription", type=asr_type, api_key=asr_key,
+                    base_url=asr_base, extra=asr_extra, credentials=asr_creds,
+                ))
+            elif asr_model or asr_base:
+                for existing in backends:
+                    if existing.type == asr_type:
+                        if asr_model:
+                            existing.extra["transcription_model"] = asr_model
+                        if asr_base:
+                            existing.extra["transcription_base_url"] = asr_base
         # General pass-through proxy from PROXY_API_KEY. The Gemini Live (AI
         # Studio) WebSocket API is a raw upstream the generation contract does
         # not translate, so it fronts the general /proxy/<domain>/ surface. The
@@ -949,6 +998,7 @@ class Settings:
             default_video_backend=_env("DEFAULT_VIDEO_PROVIDER"),
             default_music_backend=_env("DEFAULT_MUSIC_PROVIDER"),
             default_audio_backend=_env("DEFAULT_AUDIO_PROVIDER"),
+            default_transcription_backend=_env("DEFAULT_TRANSCRIPTION_PROVIDER"),
         )]
         return cls(
             backends=backends, keys=keys, proxies=proxies,
@@ -998,6 +1048,18 @@ def _cred_base_url(cred: Any) -> str | None:
     if isinstance(cred, dict):
         return cred.get("base_url")
     return None
+
+
+# Providers that transcribe with an API key, and the stem of their transcription environment variables (Vertex
+# transcribes with its service account, Volcengine's Ark backend with the Ark key: neither needs one of its own).
+_TRANSCRIPTION_ENV = (
+    ("openai", "OPENAI"), ("xai", "XAI"), ("openrouter", "OPENROUTER"), ("elevenlabs", "ELEVENLABS"),
+    ("fish", "FISH"), ("google", "GOOGLE"), ("azure", "AZURE"), ("dashscope", "DASHSCOPE"), ("minimax", "MINIMAX"),
+    ("volcengine", "VOLCENGINE"),
+)
+# Provider settings a transcription-only backend also takes from its environment: variable suffix -> ``extra`` key.
+# Doubao Speech's older console pairs an app key with the access key (then the API key).
+_TRANSCRIPTION_EXTRA_ENV: dict[str, dict[str, str]] = {"volcengine": {"APP_KEY": "speech_app_key"}}
 
 
 def _env_plural(name: str | None) -> str | None:

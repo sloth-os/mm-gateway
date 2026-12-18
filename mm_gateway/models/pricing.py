@@ -62,7 +62,8 @@ class ModelPrice:
     video (an edit's, an extension's or a reference video) by ``per_input_second`` or ``per_input_second_tiers``,
     whose tiers follow the *output's* size as the providers bill it. Images by ``per_image`` or the pixel tier of
     ``per_image_tiers``, plus ``per_input_image`` for each image the request sends. Speech by the characters of its
-    text (``per_character``) or by its UTF-8 bytes (``per_utf8_byte``), as the provider bills it.
+    text (``per_character``) or by its UTF-8 bytes (``per_utf8_byte``), as the provider bills it. A transcription by
+    the seconds of its recording (``per_input_second``).
     """
 
     per_second: float | None = None
@@ -277,6 +278,47 @@ for _model, _per_million in (("s3-pro", 15.0), ("s3-pro-free", 0.0), ("drama-3",
                                  as_of="2026-12-14", source_urls=_FISH_PRICING)
 
 
+# Transcription list prices (USD, checked 2026-12-17), per second of recording.
+_TRANSCRIPTION_PRICES = {
+    # OpenAI: gpt-transcribe and whisper-1 per minute; the gpt-4o models are billed by tokens, priced here at
+    # OpenAI's own per-minute estimates of them.
+    ("https://developers.openai.com/api/docs/pricing",): {
+        "gpt-transcribe": 0.0045 / 60, "whisper-1": 0.006 / 60, "gpt-4o-transcribe": 0.006 / 60,
+        "gpt-4o-transcribe-diarize": 0.006 / 60, "gpt-4o-mini-transcribe": 0.003 / 60,
+        "gpt-4o-mini-transcribe-2025-12-15": 0.003 / 60, "gpt-4o-mini-transcribe-2025-03-20": 0.003 / 60,
+    },
+    # xAI: $0.10 an hour (REST).
+    ("https://docs.x.ai/developers/pricing",): {"grok-voice-transcribe-2.0": 0.10 / 3600},
+    # ElevenLabs: $0.20 an hour for batch Scribe since 2026-11-17 (key terms are an add-on the estimate leaves out).
+    ("https://elevenlabs.io/pricing/api",): {"scribe_v3": 0.20 / 3600, "scribe_v2": 0.20 / 3600,
+                                            "scribe_v2_medical": 0.20 / 3600},
+    # Fish Audio: transcribe-2-pro $0.16 an hour ($0.06 until 2027-01-01 08:00 UTC, a launch price), the others $0.36.
+    _FISH_PRICING: {"transcribe-2-pro": 0.16 / 3600, "transcribe-1-pro": 0.36 / 3600, "transcribe-1": 0.36 / 3600},
+    # MiniMax: $0.38 an hour.
+    _MINIMAX_PRICING: {"asr-1.0": 0.38 / 3600},
+    # Gemini Transcribe 1: Google's blended estimate of its token prices, $0.0032 a minute.
+    _GEMINI_PRICING: {"gemini-transcribe-1": 0.0032 / 60},
+    # Azure fast transcription and LLM Speech: $0.36 an hour (pay-as-you-go, every commercial region).
+    ("https://azure.microsoft.com/en-us/pricing/details/speech/",): {"azure-transcribe": 0.36 / 3600,
+                                                                    "azure-llm-speech": 0.36 / 3600},
+    # Model Studio (International, Singapore; Paraformer is Beijing-only). Qwen-Audio 3.1 is billed by tokens.
+    _MODEL_STUDIO_PRICING: {"qwen-audio-3.0-asr-flash": 0.000035, "qwen-audio-3.0-asr-flash-filetrans": 0.000035,
+                            "fun-asr": 0.000035, "fun-asr-flash-2026-06-15": 0.000035, "qwen3-asr-flash": 0.000035,
+                            "qwen3-asr-flash-filetrans": 0.000035, "paraformer-v2": 0.000012,
+                            "paraformer-8k-v2": 0.000012},
+    # OpenRouter's per-second listings (each response also reports what it cost, which settles the task).
+    ("https://openrouter.ai/api/v1/models?output_modalities=transcription",): {
+        "openai/gpt-transcribe": 0.000075, "openai/whisper-1": 0.0001, "x-ai/grok-stt-2.0": 0.10 / 3600,
+        "elevenlabs/scribe-v2": 0.22 / 3600, "deepgram/nova-3": 0.0000716667,
+        "assemblyai/universal-3-6-pro": 0.0000833333,
+        "mistralai/voxtral-mini-transcribe-3-0": 0.0000583333,
+    },
+}
+for _sources, _rates in _TRANSCRIPTION_PRICES.items():
+    for _model, _per_second in _rates.items():
+        _PRICES[_model] = ModelPrice(per_input_second=round(_per_second, 12), as_of="2026-12-17", source_urls=_sources)
+
+
 def builtin_prices() -> dict[str, ModelPrice]:
     """The built-in price table (a copy; the catalog merges configured overrides)."""
     return dict(_PRICES)
@@ -297,18 +339,29 @@ def estimate_cost(
     input_image_count: int = 0,
     output_pixels: int | None = None,
     input_video_seconds: float | None = None,
+    input_audio_seconds: float | None = None,
 ) -> float | None:
     """USD estimate of one task, or ``None`` when the model is unpriced.
 
     image: input images × ``per_input_image`` + outputs × the pixel tier's (else ``per_image``) price; video:
     seconds × the size tier's rate (the model's minimum duration, else 5 s, when the request leaves it open) plus
     known seconds of input video × the input rate; music: seconds × ``per_second`` (30 s by default); audio:
-    characters × ``per_character`` and the text's UTF-8 bytes × ``per_utf8_byte``. ``per_request`` is added to
-    generation. Voice cloning and voice design instead require their own complete ``per_clone`` / ``per_design`` price.
+    characters × ``per_character`` and the text's UTF-8 bytes × ``per_utf8_byte``; transcription: the recording's
+    seconds × ``per_input_second``. ``per_request`` is added to generation. Voice cloning and voice design instead
+    require their own complete ``per_clone`` / ``per_design`` price.
     """
     if price is None or not price.priced:
         return None
     total = price.per_request or 0.0
+    if modality == "transcription":
+        # A recording of unknown length is not priced with a made-up one: its estimate is unknown.
+        if price.per_input_second is None and price.per_request is None:
+            return None
+        if price.per_input_second is not None:
+            if input_audio_seconds is None:
+                return None
+            total += price.per_input_second * input_audio_seconds
+        return round(total, 6)
     if modality == "audio":
         # A text rate cannot price cloning, and a duration rate cannot price
         # unknown-length speech. Never manufacture a zero estimate for either.
@@ -372,12 +425,31 @@ def video_rates(price: ModelPrice | None, longest_side: int | None) -> dict[str,
     return rates
 
 
+def transcription_rates(price: ModelPrice | None) -> dict[str, float] | None:
+    """The rates a transcription is billed at, kept with its routing to price the seconds it reports it read.
+
+    ``None`` for an unpriced model or one without a per-second rate (its estimate stays its cost).
+    """
+    if price is None or price.per_input_second is None:
+        return None
+    rates = {"per_input_second": price.per_input_second}
+    if price.per_request is not None:
+        rates["per_request"] = price.per_request
+    return rates
+
+
 def cost_from_usage(rates: dict[str, Any] | None, seconds: float | None,
                     input_seconds: float | None) -> float | None:
-    """A succeeded video task's cost from the seconds it reports: made × output rate + read × input rate.
+    """A succeeded task's cost from the seconds it reports: made × output rate + read × input rate.
 
-    ``None`` without rates or without the seconds made (the estimate then stands).
+    A video is priced by the seconds it made (and read); a transcription, whose rates have no output rate, by the
+    seconds of recording it read. ``None`` without rates or without those seconds (the estimate then stands).
     """
+    if rates and rates.get("per_second") is None and rates.get("per_input_second") is not None:
+        if input_seconds is None:
+            return None
+        return round(float(rates.get("per_request") or 0.0)
+                     + float(rates["per_input_second"]) * max(0.0, float(input_seconds)), 6)
     if not rates or seconds is None or rates.get("per_second") is None:
         return None
     total = float(rates.get("per_request") or 0.0) + float(rates["per_second"]) * max(0.0, float(seconds))
@@ -396,5 +468,6 @@ __all__ = [
     "builtin_prices",
     "cost_from_usage",
     "estimate_cost",
+    "transcription_rates",
     "video_rates",
 ]

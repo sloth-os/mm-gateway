@@ -25,6 +25,9 @@ EXPECTED_OPERATIONS = {
     ("/v1/voices/estimate", "post"): "estimateVoice",
     ("/v1/voices/designs", "post"): "createVoiceDesign",
     ("/v1/voices/designs/estimate", "post"): "estimateVoiceDesign",
+    ("/v1/transcriptions", "post"): "createTranscription",
+    ("/v1/transcriptions/{transcription_id}", "get"): "getTranscription",
+    ("/v1/transcriptions/estimate", "post"): "estimateTranscription",
     # Auto mode's cost control (docs/design/auto-mode.md).
     ("/v1/images/estimate", "post"): "estimateImage",
     ("/v1/videos/estimate", "post"): "estimateVideo",
@@ -89,7 +92,8 @@ def test_openapi_has_only_the_intended_rest_paths_and_operation_ids():
 
 def test_create_operations_are_202_resources_with_polling_headers():
     spec = _spec()
-    for path in ("/v1/images", "/v1/videos", "/v1/music", "/v1/audio", "/v1/voices", "/v1/voices/designs"):
+    for path in ("/v1/images", "/v1/videos", "/v1/music", "/v1/audio", "/v1/voices", "/v1/voices/designs",
+                 "/v1/transcriptions"):
         responses = spec["paths"][path]["post"]["responses"]
         assert "200" not in responses
         assert "409" in responses
@@ -116,6 +120,7 @@ def test_get_operations_support_conditional_polling():
         "/v1/music/{music_id}",
         "/v1/audio/{audio_id}",
         "/v1/voices/{voice_id}",
+        "/v1/transcriptions/{transcription_id}",
     ):
         operation = spec["paths"][path]["get"]
         assert "304" in operation["responses"]

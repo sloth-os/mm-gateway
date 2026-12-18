@@ -43,6 +43,7 @@ from mm_gateway.observability.logging import get_logger
 from mm_gateway.providers._dimensions import aspect_ratio
 from mm_gateway.providers._http import _map_status, proxy_kwargs
 from mm_gateway.providers._speech_minimax import MiniMaxSpeechMixin
+from mm_gateway.providers._transcription_minimax import MiniMaxTranscriptionMixin
 from mm_gateway.providers._video_content import frames_over_references
 from mm_gateway.schemas.music import MusicUsage, UnifiedMusicRequest, UnifiedMusicTask
 from mm_gateway.schemas.video import UnifiedVideoRequest, UnifiedVideoTask
@@ -70,7 +71,7 @@ _VIDEO_STATUS_MAP = {
 }
 
 
-class MiniMaxProvider(MiniMaxSpeechMixin, MusicProvider, VideoProvider):
+class MiniMaxProvider(MiniMaxSpeechMixin, MiniMaxTranscriptionMixin, MusicProvider, VideoProvider):
     name = "minimax"
     music_models: ClassVar[list[str]] = ["music-3.0", "music-2.6", "music-cover"]
     video_models: ClassVar[list[str]] = ["MiniMax-H3", "MiniMax-H3-Max", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite"]

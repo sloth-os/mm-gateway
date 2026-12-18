@@ -601,6 +601,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transcriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a transcription task */
+        post: operations["createTranscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transcriptions/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Estimate a transcription request */
+        post: operations["estimateTranscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transcriptions/{transcription_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve a transcription task */
+        get: operations["getTranscription"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/usage": {
         parameters: {
             query?: never;
@@ -988,7 +1039,7 @@ export interface components {
             /** Id */
             id: string;
             /** Modalities */
-            modalities?: ("image" | "video" | "music" | "audio")[];
+            modalities?: ("image" | "video" | "music" | "audio" | "transcription")[];
         };
         /** EstimateCandidate */
         EstimateCandidate: {
@@ -1035,7 +1086,7 @@ export interface components {
              * Modality
              * @enum {string}
              */
-            modality: "image" | "video" | "music" | "audio";
+            modality: "image" | "video" | "music" | "audio" | "transcription";
             /** Model */
             model?: string | null;
             /**
@@ -1317,6 +1368,10 @@ export interface components {
             default_music_backend?: string | null;
             /** Default Music Tag */
             default_music_tag?: string | null;
+            /** Default Transcription Backend */
+            default_transcription_backend?: string | null;
+            /** Default Transcription Tag */
+            default_transcription_tag?: string | null;
             /** Default Video Backend */
             default_video_backend?: string | null;
             /** Default Video Tag */
@@ -1394,7 +1449,7 @@ export interface components {
              * Modality
              * @enum {string}
              */
-            modality: "image" | "video" | "music" | "audio" | "voice";
+            modality: "image" | "video" | "music" | "audio" | "voice" | "transcription";
             /** Model */
             model: string;
             /** Owner Key Id */
@@ -1533,7 +1588,7 @@ export interface components {
              * Modality
              * @enum {string}
              */
-            modality: "image" | "video" | "music" | "audio";
+            modality: "image" | "video" | "music" | "audio" | "transcription";
             /**
              * Object
              * @default model
@@ -1565,7 +1620,7 @@ export interface components {
              * Modality
              * @enum {string}
              */
-            modality: "image" | "video" | "music" | "audio";
+            modality: "image" | "video" | "music" | "audio" | "transcription";
             /**
              * Object
              * @default model
@@ -1607,7 +1662,7 @@ export interface components {
              * Modality
              * @enum {string}
              */
-            modality: "image" | "video" | "music" | "audio";
+            modality: "image" | "video" | "music" | "audio" | "transcription";
             /** Model */
             model: string;
             /**
@@ -2167,6 +2222,194 @@ export interface components {
              * @enum {string}
              */
             type: "text";
+        };
+        /** TranscriptSegment */
+        TranscriptSegment: {
+            /** End Seconds */
+            end_seconds?: number | null;
+            /** Speaker */
+            speaker?: string | null;
+            /** Start Seconds */
+            start_seconds?: number | null;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TranscriptWord */
+        TranscriptWord: {
+            /**
+             * Confidence
+             * @description 0-1, where the provider reports it.
+             */
+            confidence?: number | null;
+            /** End Seconds */
+            end_seconds?: number | null;
+            /** Speaker */
+            speaker?: string | null;
+            /** Start Seconds */
+            start_seconds?: number | null;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TranscriptionAudioInput */
+        TranscriptionAudioInput: {
+            /**
+             * Duration Seconds
+             * @description The recording's length in seconds, when known. The gateway measures inline WAV, MP3, FLAC, Ogg and MP4/M4A recordings itself. The length rules out models whose limit it exceeds and prices the estimate; the provider's reported length settles the cost.
+             */
+            duration_seconds?: number | null;
+            /**
+             * Type
+             * @constant
+             */
+            type: "audio";
+            /**
+             * Uri
+             * Format: uri
+             * @description The recording: an HTTP(S) URL, or a base64 audio (or video) data URI of up to 100 MiB.
+             */
+            uri: string;
+        };
+        /** TranscriptionOutput */
+        TranscriptionOutput: {
+            /**
+             * Duration Seconds
+             * @description The recording's length.
+             */
+            duration_seconds?: number | null;
+            /**
+             * Language
+             * @description The language spoken, as the provider detected or was told.
+             */
+            language?: string | null;
+            /**
+             * Segments
+             * @description With `timestamps` or `diarization`: the transcript in timed segments.
+             */
+            segments?: components["schemas"]["TranscriptSegment"][] | null;
+            /**
+             * Text
+             * @description The whole transcript.
+             */
+            text: string;
+            /**
+             * Words
+             * @description With `timestamps: word`: each word, timed.
+             */
+            words?: components["schemas"]["TranscriptWord"][] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TranscriptionParameters */
+        TranscriptionParameters: {
+            /**
+             * Diarization
+             * @description Label each segment (and word) with its speaker (`speaker_0`, `speaker_1`, ...).
+             */
+            diarization?: boolean | null;
+            /**
+             * Keyterms
+             * @description Words and phrases to recognize: names, products, jargon.
+             */
+            keyterms?: string[] | null;
+            /**
+             * Language
+             * @description The spoken language (`en`, `zh`, `pt-BR`). Omitted, the model detects it.
+             */
+            language?: string | null;
+            /**
+             * Max Speakers
+             * @description The most speakers to tell apart; needs `diarization`.
+             */
+            max_speakers?: number | null;
+            /**
+             * Prompt
+             * @description Context for the transcript: the topic, names and their spelling, or the style to follow.
+             */
+            prompt?: string | null;
+            /**
+             * Timestamps
+             * @description `segment`: the transcript in timed segments; `word`: timed segments and words.
+             */
+            timestamps?: ("segment" | "word") | null;
+        };
+        /**
+         * TranscriptionRequest
+         * @example {
+         *       "input": [
+         *         {
+         *           "type": "audio",
+         *           "uri": "https://cdn.example.test/calls/support-0142.mp3"
+         *         }
+         *       ],
+         *       "model": "gateway-transcription-pro",
+         *       "parameters": {
+         *         "diarization": true,
+         *         "language": "en",
+         *         "timestamps": "segment"
+         *       }
+         *     }
+         */
+        TranscriptionRequest: {
+            /**
+             * Input
+             * @description The one recording to transcribe.
+             */
+            input: components["schemas"]["TranscriptionAudioInput"][];
+            /**
+             * Metadata
+             * @description Client-owned metadata returned unchanged with the task.
+             */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Model
+             * @description Model id returned by GET /v1/models, or omit / set to `auto` to let the gateway auto-route to a backend whose limits fit the request's input (modalities, dimensions, duration, ...).
+             */
+            model?: string | null;
+            parameters?: components["schemas"]["TranscriptionParameters"];
+            routing?: components["schemas"]["RoutingDirective"] | null;
+        };
+        /** TranscriptionTaskResponse */
+        TranscriptionTaskResponse: {
+            /** Completed At */
+            completed_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            error?: components["schemas"]["TaskError"] | null;
+            /** Id */
+            id: string;
+            links: components["schemas"]["ResourceLinks"];
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Model */
+            model: string;
+            /**
+             * Object
+             * @default transcription
+             * @constant
+             */
+            object: "transcription";
+            /** Outputs */
+            outputs?: components["schemas"]["TranscriptionOutput"][];
+            routing?: components["schemas"]["RoutingInfo"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
+            usage?: components["schemas"]["Usage"] | null;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * Usage
@@ -5359,7 +5602,7 @@ export interface operations {
     listManagementTasks: {
         parameters: {
             query?: {
-                modality?: ("image" | "video" | "music" | "audio" | "voice") | null;
+                modality?: ("image" | "video" | "music" | "audio" | "voice" | "transcription") | null;
                 status?: ("pending" | "running" | "succeeded" | "failed" | "cancelled" | "expired") | null;
                 key_id?: string | null;
                 backend?: string | null;
@@ -5480,8 +5723,8 @@ export interface operations {
     listModels: {
         parameters: {
             query?: {
-                /** @description Filter models by output modality. */
-                modality?: ("image" | "video" | "music" | "audio") | null;
+                /** @description Filter models by modality (what the model makes; `transcription`: transcripts). */
+                modality?: ("image" | "video" | "music" | "audio" | "transcription") | null;
             };
             header?: {
                 /** @description Bearer token: "Bearer <api-key>". */
@@ -5613,8 +5856,8 @@ export interface operations {
     listModelLimits: {
         parameters: {
             query?: {
-                /** @description Filter models by output modality. */
-                modality?: ("image" | "video" | "music" | "audio") | null;
+                /** @description Filter models by modality (what the model makes; `transcription`: transcripts). */
+                modality?: ("image" | "video" | "music" | "audio" | "transcription") | null;
             };
             header?: {
                 /** @description Bearer token: "Bearer <api-key>". */
@@ -6092,6 +6335,386 @@ export interface operations {
                 };
             };
             /** @description Unknown music task id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service returned an error. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description No usable generation service is configured. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service timed out. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    createTranscription: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client-generated key used to safely retry this create request. Reuse with a different body returns 409. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TranscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description Transcription accepted. */
+            202: {
+                headers: {
+                    /** @description Version identifier for conditional polling. */
+                    ETag?: string;
+                    /** @description true when the response replays an earlier create request. */
+                    "Idempotency-Replayed"?: boolean;
+                    /** @description Canonical task URL with rel="self". */
+                    Link?: string;
+                    /** @description Canonical URL of the created task resource. */
+                    Location?: string;
+                    /** @description Suggested number of seconds before polling again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "created_at": "2026-12-17T12:00:00Z",
+                     *       "id": "trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                     *       "links": {
+                     *         "self": "https://gateway.example.test/v1/transcriptions/trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P"
+                     *       },
+                     *       "metadata": {},
+                     *       "model": "gateway-transcription-pro",
+                     *       "object": "transcription",
+                     *       "outputs": [],
+                     *       "status": "pending"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TranscriptionTaskResponse"];
+                };
+            };
+            /** @description Invalid request (invalid_request_error / unsupported_feature). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Missing or unknown API key (unauthorized). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Key not allowed to perform the request (forbidden). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Model or task not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Idempotency key conflicts with an earlier request. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service returned an error. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description No usable generation service is configured. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service timed out. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    estimateTranscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TranscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description How auto mode would route the request, and its estimated cost. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateResponse"];
+                };
+            };
+            /** @description Invalid request (invalid_request_error / unsupported_feature). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Missing or unknown API key (unauthorized). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Key not allowed to perform the request (forbidden). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Model or task not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service returned an error. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description No usable generation service is configured. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Generation service timed out. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getTranscription: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Previously returned ETag; unchanged resources return 304. */
+                "If-None-Match"?: string | null;
+            };
+            path: {
+                /** @description Opaque transcription id. */
+                transcription_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current transcription state. */
+            200: {
+                headers: {
+                    /** @description Version identifier for conditional polling. */
+                    ETag?: string;
+                    /** @description Canonical task URL with rel="self". */
+                    Link?: string;
+                    /** @description Suggested number of seconds before polling again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "completed_at": "2026-12-17T12:00:03Z",
+                     *       "created_at": "2026-12-17T12:00:00Z",
+                     *       "id": "trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                     *       "links": {
+                     *         "self": "https://gateway.example.test/v1/transcriptions/trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P"
+                     *       },
+                     *       "metadata": {},
+                     *       "model": "gateway-transcription-pro",
+                     *       "object": "transcription",
+                     *       "outputs": [
+                     *         {
+                     *           "duration_seconds": 4.2,
+                     *           "language": "en",
+                     *           "segments": [
+                     *             {
+                     *               "end_seconds": 2.1,
+                     *               "speaker": "speaker_0",
+                     *               "start_seconds": 0,
+                     *               "text": "Thanks for calling. How can I help?"
+                     *             },
+                     *             {
+                     *               "end_seconds": 4.2,
+                     *               "speaker": "speaker_1",
+                     *               "start_seconds": 2.4,
+                     *               "text": "My order hasn't arrived."
+                     *             }
+                     *           ],
+                     *           "text": "Thanks for calling. How can I help?\nMy order hasn't arrived."
+                     *         }
+                     *       ],
+                     *       "status": "succeeded",
+                     *       "usage": {
+                     *         "cost": 0.000315,
+                     *         "cost_source": "usage",
+                     *         "currency": "USD",
+                     *         "input_duration_seconds": 4.2
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TranscriptionTaskResponse"];
+                };
+            };
+            /** @description Unchanged transcription. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request (invalid_request_error / unsupported_feature). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Missing or unknown API key (unauthorized). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Key not allowed to perform the request (forbidden). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Model or task not found. */
             404: {
                 headers: {
                     [name: string]: unknown;
