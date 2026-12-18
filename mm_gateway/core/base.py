@@ -2,9 +2,10 @@
 
 The gateway talks to providers only through these protocols, so adding a new
 provider never touches the HTTP layer or the translators. Capabilities are
-modelled separately — ``ImageProvider``, ``VideoProvider`` and
-``MusicProvider`` — because not every provider supports all of them (e.g.
-FLUX is image-only). A provider class may implement any subset.
+modelled separately — ``ImageProvider``, ``VideoProvider``, ``MusicProvider``,
+``AudioProvider`` (speech) and ``TranscriptionProvider`` (speech-to-text) —
+because not every provider supports all of them (e.g. FLUX is image-only). A
+provider class may implement any subset.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from mm_gateway.schemas.video import UnifiedVideoRequest, UnifiedVideoTask
 from mm_gateway.schemas.audio import (
     UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceDesignRequest, UnifiedVoiceRequest, UnifiedVoiceTask,
 )
+from mm_gateway.schemas.transcription import UnifiedTranscriptionRequest, UnifiedTranscriptionTask
 
 
 class Provider(ABC):
@@ -36,25 +38,43 @@ class Provider(ABC):
     video_models: ClassVar[list[str]] = []
     music_models: ClassVar[list[str]] = []
     audio_models: ClassVar[list[str]] = []
+    transcription_models: ClassVar[list[str]] = []
 
     def __init__(self, backend: Any):
         self.backend = backend
 
+    def _limited_to(self, modality: str) -> bool:
+        """Whether the backend's ``audio_only`` / ``transcription_only`` setting lets it serve ``modality``.
+
+        ``audio_only`` keeps the audio services (speech, voices and transcription); ``transcription_only`` keeps
+        transcription alone.
+        """
+        extra = self.backend.extra
+        if extra.get("transcription_only"):
+            return modality == "transcription"
+        if extra.get("audio_only"):
+            return modality in ("audio", "transcription")
+        return True
+
     @property
     def supports_image(self) -> bool:
-        return isinstance(self, ImageProvider) and not self.backend.extra.get("audio_only")
+        return isinstance(self, ImageProvider) and self._limited_to("image")
 
     @property
     def supports_video(self) -> bool:
-        return isinstance(self, VideoProvider) and not self.backend.extra.get("audio_only")
+        return isinstance(self, VideoProvider) and self._limited_to("video")
 
     @property
     def supports_music(self) -> bool:
-        return isinstance(self, MusicProvider) and not self.backend.extra.get("audio_only")
+        return isinstance(self, MusicProvider) and self._limited_to("music")
 
     @property
     def supports_audio(self) -> bool:
-        return isinstance(self, AudioProvider)
+        return isinstance(self, AudioProvider) and self._limited_to("audio")
+
+    @property
+    def supports_transcription(self) -> bool:
+        return isinstance(self, TranscriptionProvider) and self._limited_to("transcription")
 
 
 class ImageProvider(Provider):
@@ -145,3 +165,20 @@ class VoiceDesignProvider(VoiceProvider):
     async def create_voice_design_task(self, request: UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:
         """Accept a voice design without waiting for it."""
         ...
+
+
+class TranscriptionProvider(Provider):
+    """Speech-to-text: a recording in, its transcript out."""
+
+    @abstractmethod
+    async def create_transcription_task(self, request: UnifiedTranscriptionRequest) -> UnifiedTranscriptionTask:
+        """Accept a transcription without waiting for it."""
+        ...
+
+    @abstractmethod
+    async def get_transcription_task(self, task_id: str) -> UnifiedTranscriptionTask:
+        ...
+
+    def transcription_request_error(self, request: UnifiedTranscriptionRequest, model: str) -> str | None:
+        """Pure preflight used by both routing and estimates; None means supported."""
+        return None

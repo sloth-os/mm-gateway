@@ -41,6 +41,7 @@ from mm_gateway.providers._lyria import (
 )
 from mm_gateway.providers._omni import TASK_PREFIX, omni_body, omni_model, omni_task
 from mm_gateway.providers._speech_google import GoogleSpeechMixin
+from mm_gateway.providers._transcription_google import GoogleTranscriptionMixin
 from mm_gateway.providers._sync_image import SyncImageTaskMixin
 from mm_gateway.schemas.music import MusicUsage, UnifiedMusicRequest, UnifiedMusicTask
 from mm_gateway.schemas.video import UnifiedVideoRequest, UnifiedVideoTask
@@ -54,7 +55,8 @@ _MUSIC_TASKS: dict[str, dict[str, Any]] = {}
 _GLM_BASE = "https://generativelanguage.googleapis.com"
 
 
-class GoogleProvider(GoogleSpeechMixin, SyncImageTaskMixin, GenaiImageVideoMixin, ImageProvider, VideoProvider,
+class GoogleProvider(GoogleSpeechMixin, GoogleTranscriptionMixin, SyncImageTaskMixin, GenaiImageVideoMixin,
+                     ImageProvider, VideoProvider,
                      MusicProvider):
     name = "google"
     image_models: ClassVar[list[str]] = [

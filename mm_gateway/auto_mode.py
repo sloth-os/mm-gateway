@@ -28,9 +28,13 @@ from typing import Any
 
 from mm_gateway.billing import BudgetRejection, CostLedger
 from mm_gateway.config import KeyConfig, Settings
-from mm_gateway.core.base import AudioProvider, Provider, VoiceCloneProvider, VoiceDesignProvider
+from mm_gateway.core.base import (
+    AudioProvider, Provider, TranscriptionProvider, VoiceCloneProvider, VoiceDesignProvider,
+)
 from mm_gateway.core.exceptions import GatewayError, ProviderTimeoutError, ValidationError
-from mm_gateway.models.pricing import COST_RATES_KEY, cost_from_usage, estimate_cost, video_rates
+from mm_gateway.models.pricing import (
+    COST_RATES_KEY, cost_from_usage, estimate_cost, transcription_rates, video_rates,
+)
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.observability.metrics import STORE as METRICS
 from mm_gateway.observability.selection import STORE as SELECTION_STORE
@@ -40,6 +44,9 @@ import mm_gateway.router as router
 log = get_logger("auto_mode")
 
 _AUTO = {None, "", "auto"}
+# Modalities whose every control must fit the model, pinned or not: what a speech or transcription model cannot do is
+# refused before any provider call, never adapted (docs/design/audio.md, docs/design/transcription.md).
+_STRICT_MODALITIES = ("audio", "transcription")
 _EPS = 1e-9
 # Latency assumed for an untried candidate in ``optimize: latency`` (the middle
 # of the selection store's 0–10 s latency band), so new backends get a chance.
@@ -180,15 +187,27 @@ class _Planner:
             voice_clone=self.profile.wants_voice_clone,
             voice_design=self.profile.wants_voice_design,
             input_image_count=self.profile.input_image_count, output_pixels=self.pixels,
+            input_audio_seconds=self.profile.input_audio_seconds,
         )
 
     def rates(self, model: str) -> dict[str, float] | None:
-        """A video's billing rates at the request's size (None for other modalities or unpriced models)."""
+        """The rates a task's reported seconds are billed at: a video's at the request's size, a transcription's
+        per second of recording (None for other modalities or unpriced models)."""
+        if self.modality == "transcription":
+            return transcription_rates(self.catalog.price_for(model))
         if self.modality != "video":
             return None
         return video_rates(self.catalog.price_for(model), self.side)
 
     def audio_candidate_ok(self, backend: str, account: str, prov: Provider, model: str) -> bool:
+        """The adapter's own preflight for speech, voices and transcription (other modalities pass)."""
+        if self.modality == "transcription":
+            if not isinstance(prov, TranscriptionProvider):
+                return False
+            if prov.transcription_request_error(self.request, model):
+                self.exclude(model, "limits", None, self.catalog.lifecycle(model, "transcription"))
+                return False
+            return True
         if self.modality != "audio":
             return True
         if not isinstance(prov, AudioProvider):
@@ -324,7 +343,7 @@ def plan_route(
     else:
         real_model, backends = registry.backends_serving(
             request.model, key, modality=modality, backend_name=backend_name)
-        if modality == "audio":
+        if modality in _STRICT_MODALITIES:
             backends = [name for name in backends if any(
                 planner.audio_candidate_ok(name, account, prov, real_model)
                 for account, prov in registry.accounts_of(name)
@@ -346,7 +365,8 @@ def plan_route(
                     f"Model '{request.model}' was retired on {limits.retired_on}{replacement}. "
                     "Pin another model, or allow routing.fallback='any'."
                 )
-        elif modality == "audio" and not router.score(planner.profile, limits, backend_index=0, model_index=0).fits:
+        elif modality in _STRICT_MODALITIES \
+                and not router.score(planner.profile, limits, backend_index=0, model_index=0).fits:
             planner.exclude(request.model, "limits", None, lifecycle)
         else:
             ok, est, reason = planner.admit(real_model, limits)
@@ -357,7 +377,7 @@ def plan_route(
                 chosen = tagged if policy.fallback in ("same_model", "any") else tagged[:1]
                 for b_order, name in enumerate(chosen):
                     accounts = registry.accounts_of(name)
-                    if modality == "audio":
+                    if modality in _STRICT_MODALITIES:
                         accounts = [(account, prov) for account, prov in accounts
                                     if planner.audio_candidate_ok(name, account, prov, real_model)]
                     if policy.fallback == "none":
@@ -553,7 +573,8 @@ def settlement(ledger: CostLedger, modality: str, backend: str) -> Callable[[Any
     """Stage 9: the monitor's terminal callback that settles a task's reservation.
 
     The cost is the provider's when it reports one, else what the task reports it made at the rates chosen when it
-    was routed (a video's seconds, and the seconds of input video it read), else the estimate.
+    was routed (a video's seconds, and the seconds of input video it read; a transcription's seconds of recording),
+    else the estimate.
     """
 
     def on_terminal(task: Any) -> None:
@@ -567,9 +588,12 @@ def settlement(ledger: CostLedger, modality: str, backend: str) -> Callable[[Any
             ledger.settle(modality=modality, backend=backend, task_id=task.task_id,
                           cost=float(provider_cost), source="provider")
             return
+        input_seconds = getattr(usage, "input_video_duration", None)
+        if input_seconds is None:
+            # A transcription's recording.
+            input_seconds = getattr(usage, "input_duration_seconds", None)
         made = cost_from_usage(ledger.rates(modality=modality, backend=backend, task_id=task.task_id),
-                               getattr(usage, "video_duration", None),
-                               getattr(usage, "input_video_duration", None))
+                               getattr(usage, "video_duration", None), input_seconds)
         if made is not None:
             ledger.settle(modality=modality, backend=backend, task_id=task.task_id, cost=made, source="usage")
             return

@@ -1,6 +1,6 @@
 # mm-gateway
 
-`mm-gateway` is a Python 3.11+ gateway for image, video, music, speech synthesis, voice cloning, and voice design.
+`mm-gateway` is a Python 3.11+ gateway for image, video, music, speech synthesis, voice cloning, voice design, and transcription.
 Each output modality has its own REST API, while all clients use the same
 provider-neutral request and task conventions.
 
@@ -58,8 +58,11 @@ Use `docker compose logs -f` to follow logs and `docker compose down` to stop.
 | `POST` | `/v1/audio/estimate` | Estimate speech cost and routing |
 | `POST` | `/v1/voices/estimate` | Estimate cloning cost and routing |
 | `POST` | `/v1/voices/designs/estimate` | Estimate voice design cost and routing |
-| `GET` | `/v1/models?modality=image\|video\|music\|audio` | List usable models |
-| `GET` | `/v1/models/limits?modality=image\|video\|music\|audio` | List usable models with documented input/output limits |
+| `POST` | `/v1/transcriptions` | Create a transcription (speech-to-text) task |
+| `GET` | `/v1/transcriptions/{transcription_id}` | Retrieve a transcription task |
+| `POST` | `/v1/transcriptions/estimate` | Estimate transcription cost and routing |
+| `GET` | `/v1/models?modality=image\|video\|music\|audio\|transcription` | List usable models |
+| `GET` | `/v1/models/limits?modality=image\|video\|music\|audio\|transcription` | List usable models with documented input/output limits |
 | `POST` | `/v1/images/estimate` | Estimate the cost and routing of an image request without creating a task |
 | `POST` | `/v1/videos/estimate` | Estimate the cost and routing of a video request without creating a task |
 | `POST` | `/v1/music/estimate` | Estimate the cost and routing of a music request without creating a task |
@@ -481,6 +484,32 @@ cost-capped requests exclude unpriced operations unless the configured unpriced
 budget policy permits them. See [the audio design](docs/design/audio.md)
 for configuration and provider mappings.
 
+### Transcription
+
+`POST /v1/transcriptions` transcribes one recording: an HTTP(S) URL or a base64 audio (or video) data URI of up to
+100 MiB. Omit `model` to route by the transcription limits. OpenAI (`gpt-transcribe`, `whisper-1`, ...), xAI
+(`grok-voice-transcribe-2.0`), OpenRouter (any `author/slug` model, pinned), ElevenLabs (Scribe v3), Fish Audio
+(Transcribe 2 Pro), MiniMax (`asr-1.0`), Gemini (Gemini Transcribe 1), Vertex AI (a Gemini model asked to
+transcribe), Azure AI Speech (fast transcription, LLM Speech, MAI-Transcribe), Model Studio (Qwen-Audio ASR, Fun-ASR,
+Paraformer) and Volcengine (Doubao Speech with its own key, or Seed models on Ark) transcribe.
+
+```json
+{
+  "model": "gateway-transcription-pro",
+  "input": [{"type": "audio", "uri": "https://cdn.example/calls/0142.mp3"}],
+  "parameters": {"language": "en", "timestamps": "segment", "diarization": true, "keyterms": ["Contoso"]}
+}
+```
+
+`parameters` also take `prompt` (context) and `max_speakers`; `timestamps: word` adds timed words. The finished
+task's output has the `text`, the detected `language`, the recording's `duration_seconds`, and, as asked, timed
+`segments` and `words` with speakers labelled `speaker_0`, `speaker_1`, ... A model documented to lack a requested
+control is never chosen. Estimates price the recording's known length (measured from an inline recording, or the
+audio part's `duration_seconds`); a task settles at the seconds it reports. `<PROVIDER>_TRANSCRIPTION_API_KEY`,
+`_BASE_URL` and `_MODEL` (also `_ASR_*` or `_STT_*`) configure a transcription-only backend, and
+`DEFAULT_TRANSCRIPTION_PROVIDER` the default. See [the transcription design](docs/design/transcription.md) for the
+provider mappings, prices and configuration.
+
 ### Task resource
 
 All generation APIs use the same lifecycle and field names. The `object` value and
@@ -505,7 +534,8 @@ the output schema are modality-specific.
 ```
 
 `usage.cost` is the provider-reported cost when the provider returns one, else,
-for a video, the seconds it reports made and read at its model's list price,
+for a video, the seconds it reports made and read (for a transcription, the seconds of recording it read) at its
+model's list price,
 else the gateway's estimate from its price catalogue (`cost_source`: `provider`,
 `usage` or `estimate`).
 `routing` reports how auto mode served the task: the requested model, whether a
@@ -515,7 +545,7 @@ scope's state.
 Every output contains one `uri`; inline results are base64 data URIs. Image
 outputs may also contain `mime_type` and `revised_prompt`, video outputs may
 contain `cover_uri` and `mime_type`, and music outputs may contain `mime_type`. Speech outputs also carry available
-sample rate, channel count, and duration in seconds.
+sample rate, channel count, and duration in seconds. A transcription's output is its transcript instead of a `uri`.
 Generated lyrics are returned in the music task's `lyrics` field.
 
 HTTP errors use RFC 9457 Problem Details with the

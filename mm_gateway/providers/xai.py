@@ -32,6 +32,7 @@ from mm_gateway.providers._dimensions import (
 )
 from mm_gateway.providers._http import _map_status, make_client, request_json
 from mm_gateway.providers._sync_image import SyncImageTaskMixin
+from mm_gateway.providers._transcription_xai import XAITranscriptionMixin
 from mm_gateway.schemas.image import (
     ImageData,
     ImageUsage,
@@ -54,7 +55,7 @@ def _cost_from_ticks(ticks: Any) -> float | None:
         return None
 
 
-class XAIProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
+class XAIProvider(XAITranscriptionMixin, SyncImageTaskMixin, ImageProvider, VideoProvider):
     name = "xai"
     image_models: ClassVar[list[str]] = [
         "grok-imagine-image-2.0",

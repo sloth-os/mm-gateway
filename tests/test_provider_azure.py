@@ -296,7 +296,8 @@ def test_env_configuration_builds_resolvable_audio_backend(azure_env, env):
     registry = Registry(Settings(backends=[cfg], keys=settings.keys))
     assert registry.resolve("gateway-audio-azure", modality="audio")[1] == "azure-tts"
     assert settings.keys[0].default_audio_backend == "azure-audio"
-    assert {model["modality"] for model in registry.list_public_models()} == {"audio"}
+    # The Speech key also transcribes (fast transcription).
+    assert {model["modality"] for model in registry.list_public_models()} == {"audio", "transcription"}
 
 
 def test_split_azure_env_takes_precedence_over_shared_credentials(azure_env):

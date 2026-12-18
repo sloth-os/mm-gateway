@@ -30,6 +30,7 @@ from mm_gateway.observability.logging import get_logger
 from mm_gateway.providers._dimensions import aspect_ratio, pixel_size
 from mm_gateway.providers._http import proxy_kwargs
 from mm_gateway.providers._sync_image import SyncImageTaskMixin
+from mm_gateway.providers._transcription_volcengine import VolcengineTranscriptionMixin
 from mm_gateway.providers._video_content import frames_over_references, has_frame
 from mm_gateway.schemas.image import (
     ImageData,
@@ -79,7 +80,7 @@ def _seedance_resolution(request: UnifiedVideoRequest) -> str | None:
 _REQUEST_OPTIONS = ("extra_headers", "extra_query", "timeout")
 
 
-class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
+class VolcengineProvider(VolcengineTranscriptionMixin, SyncImageTaskMixin, ImageProvider, VideoProvider):
     name = "volcengine"
     image_models: ClassVar[list[str]] = [
         "doubao-seedream-5-5-261028",
@@ -106,6 +107,8 @@ class VolcengineProvider(SyncImageTaskMixin, ImageProvider, VideoProvider):
         super().__init__(backend)
         if not backend.api_key:
             raise ProviderNotConfiguredError("volcengine")
+        # Ark's Seed models transcribe with the Ark key; Doubao Speech's models need its own key (extra).
+        self.transcription_models = self._volcengine_transcription_models()
         # Per-modality clients honor the sync/async URL split resolved by
         # ``config.py``: image (Seedream) uses ``base_url`` (the
         # ``*_IMAGE_BASE_URL`` sync endpoint, preferred); video (Seedance) uses

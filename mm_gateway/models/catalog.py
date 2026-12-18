@@ -32,6 +32,8 @@ _OVERRIDABLE = {
     "supports_voice_cloning", "supports_voice_design", "supports_instructions", "max_voice_samples",
     "max_prompt_chars",
     "min_speed", "max_speed", "exclusive_frames_and_references", "supports_negative_prompt",
+    "max_input_bytes", "max_input_duration_seconds", "supports_segment_timestamps", "supports_word_timestamps",
+    "supports_diarization", "max_speakers", "supports_prompt", "supports_keyterms", "max_keyterms",
 }
 _DATES = {"deprecated_on", "retired_on"}
 
@@ -52,8 +54,8 @@ def parse_overrides(raw: dict[str, Any] | None) -> dict[str, ModelOverride]:
             raise ConfigError(f"catalog.models.{model} must be a mapping")
         spec = dict(spec)
         modality = spec.pop("modality", None)
-        if modality is not None and modality not in ("image", "video", "music", "audio"):
-            raise ConfigError(f"catalog.models.{model}.modality must be image, video, music or audio")
+        if modality is not None and modality not in ("image", "video", "music", "audio", "transcription"):
+            raise ConfigError(f"catalog.models.{model}.modality must be image, video, music, audio or transcription")
         same_as = spec.pop("same_as", None)
         if same_as is not None:
             same_as = str(same_as)

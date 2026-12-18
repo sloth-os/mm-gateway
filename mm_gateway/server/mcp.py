@@ -38,7 +38,11 @@ from mm_gateway.schemas.api import (
     AudioInputList,
     AudioParameters,
     AudioRequest,
+    Modality,
     TextInput,
+    TranscriptionAudioInput,
+    TranscriptionParameters,
+    TranscriptionRequest,
     VoiceCloneRequest,
     VoiceConsent,
     VoiceDesignParameters,
@@ -64,6 +68,9 @@ from mm_gateway.schemas.api import (
 )
 from mm_gateway.server.auth import authorize_task_access, resolve_key
 from mm_gateway.server.routes._audio_resources import create_resource, get_audio_resource, get_voice_resource, list_voice_resources
+from mm_gateway.server.routes._transcription_resources import (
+    create_transcription_resource, get_transcription_resource,
+)
 from mm_gateway.server.routes._resources import (
     find_idempotent_record,
     new_record,
@@ -74,6 +81,7 @@ from mm_gateway.server.routes._resources import (
 )
 from mm_gateway.translators.rest import (
     from_audio_request,
+    from_transcription_request,
     from_voice_design_request,
     from_voice_request,
     from_image_request,
@@ -194,9 +202,9 @@ def _build_mcp_server(app: FastAPI) -> MCPServer:
     @_tool
     async def list_models(
         ctx: Context,
-        modality: Literal["image", "video", "music", "audio"] | None = None,
+        modality: Modality | None = None,
     ) -> str:
-        """List usable models, optionally filtered by image, video, music, or audio."""
+        """List usable models, optionally filtered by image, video, music, audio or transcription."""
         import json
 
         key = _key(ctx)
@@ -209,7 +217,7 @@ def _build_mcp_server(app: FastAPI) -> MCPServer:
     @_tool
     async def list_model_limits(
         ctx: Context,
-        modality: Literal["image", "video", "music", "audio"] | None = None,
+        modality: Modality | None = None,
     ) -> str:
         """List usable models with their documented input/output limits.
 
@@ -548,9 +556,39 @@ def _build_mcp_server(app: FastAPI) -> MCPServer:
 
     @mcp.tool()
     @_tool
+    async def create_transcription(
+        ctx: Context,
+        input: Annotated[list[TranscriptionAudioInput], Field(min_length=1, max_length=1)],
+        parameters: TranscriptionParameters | None = None,
+        model: str | None = None,
+        routing: RoutingDirective | None = None,
+        metadata: dict[str, Any] | None = None,
+        idempotency_key: IdempotencyKey = None,
+    ) -> str:
+        """Transcribe a recording (speech-to-text): an HTTP(S) URL or a base64 audio data URI.
+
+        Optional ``parameters``: ``language``, ``prompt`` (context), ``keyterms``, ``timestamps`` (``segment`` or
+        ``word``), ``diarization`` and ``max_speakers``. Returns the task; poll ``get_transcription`` for the
+        transcript.
+        """
+        body = TranscriptionRequest(model=model, input=input, parameters=parameters or TranscriptionParameters(),
+                                    routing=routing, metadata=metadata or {})
+        resource, _ = await create_transcription_resource(app.state, body, _key(ctx), idempotency_key,
+                                                          lambda id: f"/v1/transcriptions/{id}")
+        return resource.model_dump_json(by_alias=True, exclude_none=True)
+
+    @mcp.tool()
+    @_tool
+    async def get_transcription(ctx: Context, id: str) -> str:
+        """Retrieve a transcription task and, once it succeeded, its transcript."""
+        resource = await get_transcription_resource(app.state, _key(ctx), id, f"/v1/transcriptions/{id}")
+        return resource.model_dump_json(by_alias=True, exclude_none=True)
+
+    @mcp.tool()
+    @_tool
     async def estimate_cost(
         ctx: Context,
-        modality: Literal["image", "video", "music", "audio", "voice", "voice_design"],
+        modality: Literal["image", "video", "music", "audio", "voice", "voice_design", "transcription"],
         input: list[dict[str, Any]],
         parameters: dict[str, Any] | None = None,
         model: str | None = None,
@@ -576,6 +614,8 @@ def _build_mcp_server(app: FastAPI) -> MCPServer:
             unified = from_voice_design_request(VoiceDesignRequest.model_validate(payload))
         elif modality == "audio":
             unified = await app.state.audio_service.prepare(from_audio_request(AudioRequest.model_validate(payload)), key)
+        elif modality == "transcription":
+            unified = from_transcription_request(TranscriptionRequest.model_validate(payload))
         elif modality == "image":
             unified = from_image_request(ImageRequest.model_validate(payload))
         elif modality == "video":

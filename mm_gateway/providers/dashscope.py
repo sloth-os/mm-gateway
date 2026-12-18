@@ -111,6 +111,7 @@ from mm_gateway.observability.logging import get_logger
 from mm_gateway.providers._dimensions import aspect_ratio, pixel_size
 from mm_gateway.providers._http import _map_status, proxy_kwargs
 from mm_gateway.providers._speech_dashscope import DashScopeSpeechMixin
+from mm_gateway.providers._transcription_dashscope import DashScopeTranscriptionMixin
 from mm_gateway.providers._sync_image import SyncImageTaskMixin
 from mm_gateway.schemas.image import (
     ImageData,
@@ -646,7 +647,8 @@ def native_video_body(request: UnifiedVideoRequest) -> dict[str, Any]:
     return wan3_body(request)
 
 
-class DashScopeProvider(DashScopeSpeechMixin, SyncImageTaskMixin, ImageProvider, VideoProvider):
+class DashScopeProvider(DashScopeSpeechMixin, DashScopeTranscriptionMixin, SyncImageTaskMixin, ImageProvider,
+                        VideoProvider):
     name = "dashscope"
     # DashScope exposes both a synchronous inline API (``sync_call`` /
     # ``AioImageGeneration.call``) and a native async task API (``async_call`` +

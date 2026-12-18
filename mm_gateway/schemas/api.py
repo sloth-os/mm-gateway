@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TaskStatus = Literal["pending", "running", "succeeded", "failed", "cancelled", "expired"]
+# What a model makes: the generation modalities, and transcripts of recordings.
+Modality = Literal["image", "video", "music", "audio", "transcription"]
 Prompt = Annotated[str, Field(min_length=1)]
 
 _STRICT = ConfigDict(extra="forbid")
@@ -163,7 +165,8 @@ class Usage(BaseModel):
     total_tokens: int | None = None
     output_count: int | None = None
     duration_seconds: float | None = None
-    # Seconds of input video the task read (an edit's or an extension's source), billed by some models too.
+    # Seconds of input media the task read (an edit's or an extension's source video, a transcription's recording),
+    # billed by some models too.
     input_duration_seconds: float | None = None
 
 
@@ -792,6 +795,147 @@ class VoiceListResponse(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# Transcription API
+# --------------------------------------------------------------------------- #
+
+# An inline recording is at most 100 MiB; a longer one goes by URL (providers that take URLs fetch it themselves).
+MAX_INLINE_RECORDING_BYTES = 100 * 1024 * 1024
+
+
+def _validate_recording_uri(value: str) -> str:
+    parsed = urlsplit(value)
+    if parsed.scheme == "data":
+        header, _, payload = value.partition(",")
+        if not header.lower().startswith(("data:audio/", "data:video/")):
+            raise ValueError("an inline recording must be an audio or video data URI")
+        # Bound memory before decoding.
+        if len(payload) > 4 * ((MAX_INLINE_RECORDING_BYTES + 2) // 3):
+            raise ValueError("an inline recording exceeds 100 MiB; send its URL instead")
+        try:
+            blob = base64.b64decode(payload, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError("the inline recording contains invalid base64") from exc
+        if not blob:
+            raise ValueError("the inline recording is empty")
+    elif parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("a recording requires an HTTP(S) URL or an audio/video data URI")
+    return value
+
+
+RecordingUri = Annotated[MediaUri, AfterValidator(_validate_recording_uri)]
+
+
+class TranscriptionAudioInput(BaseModel):
+    model_config = _STRICT
+
+    type: Literal["audio"]
+    uri: RecordingUri = Field(
+        ..., description="The recording: an HTTP(S) URL, or a base64 audio (or video) data URI of up to 100 MiB.",
+    )
+    duration_seconds: float | None = Field(
+        None, gt=0, le=86400, allow_inf_nan=False,
+        description="The recording's length in seconds, when known. The gateway measures inline WAV, MP3, FLAC, Ogg "
+                    "and MP4/M4A recordings itself. The length rules out models whose limit it exceeds and prices "
+                    "the estimate; the provider's reported length settles the cost.",
+    )
+
+
+Keyterm = Annotated[str, Field(min_length=1, max_length=100, pattern=r".*\S.*")]
+
+
+class TranscriptionParameters(BaseModel):
+    model_config = _STRICT
+
+    language: VoiceLanguage | None = Field(
+        None, description="The spoken language (`en`, `zh`, `pt-BR`). Omitted, the model detects it.",
+    )
+    prompt: str | None = Field(
+        None, min_length=1, max_length=4000, pattern=r".*\S.*",
+        description="Context for the transcript: the topic, names and their spelling, or the style to follow.",
+    )
+    keyterms: list[Keyterm] | None = Field(
+        None, min_length=1, max_length=100,
+        description="Words and phrases to recognize: names, products, jargon.",
+    )
+    timestamps: Literal["segment", "word"] | None = Field(
+        None, description="`segment`: the transcript in timed segments; `word`: timed segments and words.",
+    )
+    diarization: bool | None = Field(
+        None, description="Label each segment (and word) with its speaker (`speaker_0`, `speaker_1`, ...).",
+    )
+    max_speakers: int | None = Field(
+        None, ge=1, le=32, description="The most speakers to tell apart; needs `diarization`.",
+    )
+
+    @model_validator(mode="after")
+    def _speakers_need_diarization(self) -> "TranscriptionParameters":
+        if self.max_speakers is not None and not self.diarization:
+            raise ValueError("max_speakers needs diarization: true")
+        return self
+
+
+class TranscriptionRequest(_RequestBase):
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"example": {
+            "model": "gateway-transcription-pro",
+            "input": [{"type": "audio", "uri": "https://cdn.example.test/calls/support-0142.mp3"}],
+            "parameters": {"language": "en", "timestamps": "segment", "diarization": True}}},
+    )
+    input: Annotated[list[TranscriptionAudioInput], Field(min_length=1, max_length=1,
+                                                          description="The one recording to transcribe.")]
+    parameters: TranscriptionParameters = Field(default_factory=TranscriptionParameters)
+
+
+class TranscriptWord(BaseModel):
+    model_config = _RESPONSE
+
+    text: str
+    start_seconds: float | None = None
+    end_seconds: float | None = None
+    speaker: str | None = None
+    confidence: float | None = Field(None, description="0-1, where the provider reports it.")
+
+
+class TranscriptSegment(BaseModel):
+    model_config = _RESPONSE
+
+    text: str
+    start_seconds: float | None = None
+    end_seconds: float | None = None
+    speaker: str | None = None
+
+
+class TranscriptionOutput(BaseModel):
+    model_config = _RESPONSE
+
+    text: str = Field(..., description="The whole transcript.")
+    language: str | None = Field(None, description="The language spoken, as the provider detected or was told.")
+    duration_seconds: float | None = Field(None, description="The recording's length.")
+    segments: list[TranscriptSegment] | None = Field(
+        None, description="With `timestamps` or `diarization`: the transcript in timed segments.",
+    )
+    words: list[TranscriptWord] | None = Field(None, description="With `timestamps: word`: each word, timed.")
+
+
+class TranscriptionTaskResponse(BaseModel):
+    model_config = _RESPONSE
+
+    id: str
+    object: Literal["transcription"] = "transcription"
+    model: str
+    status: TaskStatus
+    outputs: list[TranscriptionOutput] = Field(default_factory=list)
+    error: TaskError | None = None
+    usage: Usage | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    completed_at: datetime | None = None
+    routing: RoutingInfo | None = None
+    links: ResourceLinks
+
+
+# --------------------------------------------------------------------------- #
 # Meta API
 # --------------------------------------------------------------------------- #
 
@@ -801,7 +945,7 @@ class ModelEntry(BaseModel):
 
     id: str
     object: Literal["model"] = "model"
-    modality: Literal["image", "video", "music", "audio"]
+    modality: Modality
 
 
 class ModelListResponse(BaseModel):
@@ -823,7 +967,7 @@ class ModelLimitsEntry(BaseModel):
 
     id: str
     object: Literal["model"] = "model"
-    modality: Literal["image", "video", "music", "audio"]
+    modality: Modality
     limits: dict[str, Any] = Field(
         default_factory=dict,
         description="Neutral input/output limits (modalities, max prompt, max "
@@ -857,7 +1001,7 @@ class EstimateResponse(BaseModel):
     model_config = _RESPONSE
 
     object: Literal["estimate"] = "estimate"
-    modality: Literal["image", "video", "music", "audio"]
+    modality: Modality
     currency: Literal["USD"] = "USD"
     model: str | None = None
     estimated_cost: float | None = None
@@ -877,7 +1021,7 @@ class ModelSpend(BaseModel):
     model_config = _RESPONSE
 
     model: str
-    modality: Literal["image", "video", "music", "audio"]
+    modality: Modality
     spent_usd: float = 0.0
     tasks: int = 0
 
@@ -917,6 +1061,14 @@ __all__ = [
     "VoiceParameters",
     "VoiceResponse",
     "VoiceSampleInput",
+    "TranscriptionAudioInput",
+    "TranscriptionOutput",
+    "TranscriptionParameters",
+    "TranscriptionRequest",
+    "TranscriptionTaskResponse",
+    "TranscriptSegment",
+    "TranscriptWord",
+    "Modality",
     "BudgetDirective",
     "BudgetState",
     "EstimateCandidate",

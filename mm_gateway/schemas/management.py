@@ -13,8 +13,8 @@ REDACTED = "[redacted]"
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")]
 Optimize = Literal["balanced", "cost", "latency"]
 Fallback = Literal["none", "same_model", "any"]
-Modality = Literal["image", "video", "music", "audio", "voice"]
-ModelModality = Literal["image", "video", "music", "audio"]
+Modality = Literal["image", "video", "music", "audio", "voice", "transcription"]
+ModelModality = Literal["image", "video", "music", "audio", "transcription"]
 ModelId = Annotated[str, StringConstraints(min_length=1, max_length=256, pattern=r"^\S+$")]
 TaskStatus = Literal["pending", "running", "succeeded", "failed", "cancelled", "expired"]
 Amount = Annotated[float, Field(ge=0)]
@@ -85,10 +85,12 @@ class ManagedKey(ManagementModel):
     default_video_tag: str | None = None
     default_music_tag: str | None = None
     default_audio_tag: str | None = None
+    default_transcription_tag: str | None = None
     default_image_backend: str | None = None
     default_video_backend: str | None = None
     default_music_backend: str | None = None
     default_audio_backend: str | None = None
+    default_transcription_backend: str | None = None
     budget: ManagedBudget | None = None
     extra: dict[str, Any] = Field(default_factory=dict)
 

@@ -9,9 +9,15 @@ import {
 } from "./sdk/management";
 import { ConfigurationExample } from "./ConfigurationExample";
 
-type Modality = "image" | "video" | "music" | "audio";
+type Modality = "image" | "video" | "music" | "audio" | "transcription";
 type Models = Partial<Record<Modality, string[]>>;
-const modalities: Modality[] = ["image", "video", "music", "audio"];
+const modalities: Modality[] = [
+  "image",
+  "video",
+  "music",
+  "audio",
+  "transcription",
+];
 const validId = (id: string) =>
   id.length > 0 &&
   id.length <= 256 &&
@@ -85,9 +91,10 @@ export function BackendModelsEditor({
     if (typeof pinned === "string" && item in defaults)
       defaults[item] = [...new Set([...(defaults[item] || []), pinned])];
   }
-  if (backend.extra?.audio_only)
+  if (backend.extra?.audio_only || backend.extra?.transcription_only)
     for (const item of ["image", "video", "music"] as const)
       delete defaults[item];
+  if (backend.extra?.transcription_only) delete defaults.audio;
   const automatic = backend.models == null;
   const active: Models = automatic ? defaults : backend.models!;
   const supported = catalog

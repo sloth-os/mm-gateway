@@ -128,6 +128,21 @@ class ModelLimits:
     min_speed: float | None = None
     max_speed: float | None = None
     supported_file_formats: tuple[str, ...] = ()
+    # Transcription (speech-to-text): the recording a model takes (its largest file, longest length and containers,
+    # by file extension) and what it returns. The router never sends a request to a model documented to lack what
+    # it asks for: timed segments or words, speaker labels (and how many speakers), a context prompt, key terms, or
+    # its language (``supported_languages``: ISO 639-1 codes, empty when any or undocumented).
+    max_input_bytes: int | None = None
+    max_input_duration_seconds: float | None = None
+    supported_input_formats: tuple[str, ...] = ()
+    supports_segment_timestamps: bool | None = None
+    supports_word_timestamps: bool | None = None
+    supports_diarization: bool | None = None
+    max_speakers: int | None = None
+    supports_prompt: bool | None = None
+    supports_keyterms: bool | None = None
+    max_keyterms: int | None = None
+    supported_languages: tuple[str, ...] = ()
     # Model lifecycle (ISO dates, UTC). From ``retired_on`` the model is never
     # auto-routed and a pinned request fails with ``model_retired`` unless it
     # allows a fallback; ``deprecated_on`` ranks it after active models.
@@ -161,6 +176,7 @@ class ModelLimits:
             "max_output_count", "max_duration_seconds", "min_duration_seconds",
             "max_fps", "max_output_longest_side", "max_shots",
             "max_voice_samples", "min_speed", "max_speed",
+            "max_input_bytes", "max_input_duration_seconds", "max_speakers", "max_keyterms",
         ):
             value = getattr(self, key)
             if value is not None:
@@ -173,6 +189,10 @@ class ModelLimits:
             out["supported_sample_rates"] = list(self.supported_sample_rates)
         if self.supported_file_formats:
             out["supported_file_formats"] = list(self.supported_file_formats)
+        if self.supported_input_formats:
+            out["supported_input_formats"] = list(self.supported_input_formats)
+        if self.supported_languages:
+            out["supported_languages"] = list(self.supported_languages)
         for key in (
             "supports_image_to_image", "supports_first_frame", "supports_last_frame",
             "supports_reference_video", "supports_reference_audio",
@@ -182,6 +202,8 @@ class ModelLimits:
             "deprecated_on", "retired_on", "replacement",
             "supports_voice_cloning", "supports_voice_design", "supports_instructions",
             "exclusive_frames_and_references", "supports_negative_prompt",
+            "supports_segment_timestamps", "supports_word_timestamps", "supports_diarization",
+            "supports_prompt", "supports_keyterms",
         ):
             value = getattr(self, key)
             if value is not None:
@@ -1465,6 +1487,317 @@ for _model, _note in (
 _LIMITS["s1"] = replace(_fish_speech, deprecated_on="2026-10-08", retired_on="2026-12-31", replacement="s3-pro",
     notes="S1: 13 languages, (parenthesis) emotion tags, no multi-speaker dialogue. " + _fish_speech.notes,
     source_urls=(*_FISH_SPEECH_DOCS, "https://docs.fish.audio/developer-guide/models-pricing/deprecations"))
+
+
+# --------------------------------------------------------------------------- #
+# Transcription (speech-to-text), checked against the official docs on 2026-12-17
+# --------------------------------------------------------------------------- #
+# ``supports_*`` False marks what a model is documented to lack; the router never sends such a request there.
+_MIB = 1024 * 1024
+_OPENAI_STT = ("https://developers.openai.com/api/docs/guides/speech-to-text",
+               "https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create")
+_openai_stt = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=25 * _MIB,
+    supported_input_formats=("flac", "mp3", "mp4", "mpeg", "mpga", "m4a", "ogg", "wav", "webm"),
+    supports_segment_timestamps=False, supports_word_timestamps=False, supports_diarization=False,
+    supports_prompt=True, supports_keyterms=False, source_urls=_OPENAI_STT,
+    notes="POST /v1/audio/transcriptions: an upload of up to 25 MB (no URL input).",
+)
+_LIMITS["gpt-transcribe"] = replace(_openai_stt, supports_keyterms=True,
+    notes="OpenAI's current file transcription model (July 2026): languages, key terms (keywords) and a prompt; "
+          "text only (no timestamps or speakers). " + _openai_stt.notes,
+    source_urls=(*_OPENAI_STT, "https://developers.openai.com/api/docs/models/gpt-transcribe"))
+# OpenAI deprecated every other file transcription model (and the translations endpoint) on 2026-08-26, shutting
+# them down on 2027-02-26; gpt-4o-mini-transcribe-2025-03-20 goes earlier, on 2027-01-20.
+_OPENAI_STT_RETIREMENT = dict(deprecated_on="2026-08-26", retired_on="2027-02-26", replacement="gpt-transcribe")
+for _model in ("gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-mini-transcribe-2025-12-15"):
+    _LIMITS[_model] = replace(_openai_stt, **_OPENAI_STT_RETIREMENT,
+        notes="Text only (JSON). Shuts down on 2027-02-26. " + _openai_stt.notes,
+        source_urls=(*_OPENAI_STT, _OPENAI_DEPRECATIONS))
+_LIMITS["gpt-4o-mini-transcribe-2025-03-20"] = replace(_openai_stt, deprecated_on="2026-07-20",
+    retired_on="2027-01-20", replacement="gpt-4o-mini-transcribe-2025-12-15",
+    notes="Text only (JSON). Shuts down on 2027-01-20. " + _openai_stt.notes,
+    source_urls=(*_OPENAI_STT, _OPENAI_DEPRECATIONS))
+_LIMITS["gpt-4o-transcribe-diarize"] = replace(_openai_stt, **_OPENAI_STT_RETIREMENT,
+    supports_segment_timestamps=True, supports_diarization=True, supports_prompt=False,
+    notes="Speaker-labelled segments (diarized_json; a chunking strategy past 30 s); no prompt. Shuts down on "
+          "2027-02-26. " + _openai_stt.notes,
+    source_urls=(*_OPENAI_STT, _OPENAI_DEPRECATIONS))
+_LIMITS["whisper-1"] = replace(_openai_stt, **_OPENAI_STT_RETIREMENT,
+    supports_segment_timestamps=True, supports_word_timestamps=True,
+    notes="Timed segments and words (verbose_json); a prompt of up to 224 tokens. Shuts down on 2027-02-26. "
+          + _openai_stt.notes,
+    source_urls=(*_OPENAI_STT, _OPENAI_DEPRECATIONS))
+
+_XAI_STT = ("https://docs.x.ai/developers/model-capabilities/audio/speech-to-text",
+            "https://docs.x.ai/developers/rest-api-reference/inference/voice")
+_LIMITS["grok-voice-transcribe-2.0"] = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=500 * _MIB,
+    supported_input_formats=("wav", "mp3", "ogg", "opus", "flac", "aac", "mp4", "m4a", "mkv", "webm", "avi", "mov"),
+    supports_segment_timestamps=True, supports_word_timestamps=True, supports_diarization=True,
+    supports_prompt=False, supports_keyterms=True, max_keyterms=100, source_urls=_XAI_STT,
+    notes="POST /v1/stt: an upload of up to 500 MB or a URL xAI fetches; 38+ languages detected (switches "
+          "included); every word timed, speakers labelled on request; up to 100 key terms of 50 characters. "
+          "Segments are the words grouped into sentences by the gateway.",
+)
+# grok-voice-transcribe-1.0 reached end of life on 2026-10-02; xAI serves its name with 2.0.
+_LIMITS["grok-voice-transcribe-1.0"] = replace(_LIMITS["grok-voice-transcribe-2.0"], deprecated_on="2026-09-18",
+    retired_on="2026-10-02", replacement="grok-voice-transcribe-2.0",
+    notes="End of life on 2026-10-02 (requests reach 2.0).",
+    source_urls=(*_XAI_STT, "https://docs.x.ai/developers/release-notes"))
+
+_ELEVEN_STT = ("https://elevenlabs.io/docs/api-reference/speech-to-text/convert",
+               "https://elevenlabs.io/docs/overview/capabilities/speech-to-text",
+               "https://elevenlabs.io/docs/overview/models")
+_eleven_stt = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=5 * 1024 * _MIB,
+    max_input_duration_seconds=15 * 3600,
+    supported_input_formats=("aac", "aiff", "ogg", "opus", "mp3", "wav", "flac", "m4a", "webm", "mp4", "avi", "mkv",
+                             "mov", "wma", "flv", "mpeg", "3gp"),
+    supports_segment_timestamps=True, supports_word_timestamps=True, supports_diarization=True, max_speakers=32,
+    supports_prompt=False, supports_keyterms=True, max_keyterms=1000, source_urls=_ELEVEN_STT,
+    notes="POST /v1/speech-to-text: an upload or a URL ElevenLabs fetches (source_url), up to 5 GB and 15 hours; "
+          "every word timed, speakers labelled (up to 32); up to 1,000 key terms of 50 characters and five words "
+          "(billed as an add-on, not in the estimate). Segments are the words grouped into sentences by the gateway.",
+)
+_LIMITS["scribe_v3"] = replace(_eleven_stt, notes="Scribe v3 (2026-11-09), ElevenLabs' recommended model. "
+                                                  + _eleven_stt.notes)
+_LIMITS["scribe_v2"] = replace(_eleven_stt, notes="Scribe v2 (previous model). " + _eleven_stt.notes)
+_LIMITS["scribe_v2_medical"] = replace(_eleven_stt, notes="Scribe v2 tuned for medical speech. " + _eleven_stt.notes)
+# Scribe v1's removal was announced on 2026-06-08 for 2026-07-09; ElevenLabs now serves its names with Scribe v3.
+_LIMITS["scribe_v1"] = replace(_eleven_stt, deprecated_on="2026-06-08", retired_on="2026-07-09",
+    replacement="scribe_v3", notes="Removed on 2026-07-09; requests naming it are served by Scribe v3.",
+    source_urls=(*_ELEVEN_STT, "https://elevenlabs.io/docs/changelog"))
+
+_FISH_STT = ("https://docs.fish.audio/api-reference/endpoint/openapi-v1/speech-to-text",
+             "https://docs.fish.audio/developer-guide/models-pricing/models/transcribe-2")
+_fish_stt = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_duration_seconds=3600,
+    supported_input_formats=("wav", "mp3", "aac", "m4a", "mp4", "flac", "ogg", "opus", "webm", "mkv", "mov"),
+    supports_segment_timestamps=True, supports_word_timestamps=True, supports_diarization=True,
+    supports_prompt=False, supports_keyterms=False, source_urls=_FISH_STT,
+    notes="POST /v1/asr through the SDK (scope stt:write): an upload (no URL input) of up to 60 minutes; words "
+          "timed (Chinese and Japanese: characters) without punctuation, speaker turns as the segments.",
+)
+_LIMITS["transcribe-2-pro"] = replace(_fish_stt, supports_keyterms=True, max_keyterms=128,
+    notes="Transcribe 2 Pro (2026-12-02), Fish Audio's recommended model; up to 128 key terms. " + _fish_stt.notes)
+_LIMITS["transcribe-1-pro"] = replace(_fish_stt, notes="Transcribe 1 Pro. " + _fish_stt.notes)
+# transcribe-1 was deprecated on 2026-10-29 and retires on 2026-12-31; Fish Audio then serves it with
+# transcribe-2-pro.
+_LIMITS["transcribe-1"] = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=50 * _MIB,
+    supported_input_formats=("wav", "mp3", "aac", "flac", "ogg", "opus"),
+    supports_segment_timestamps=True, supports_word_timestamps=False, supports_diarization=False,
+    supports_prompt=False, supports_keyterms=False,
+    deprecated_on="2026-10-29", retired_on="2026-12-31", replacement="transcribe-2-pro",
+    notes="Short clips, up to 50 MiB; language and timestamps only. Retires on 2026-12-31.",
+    source_urls=(*_FISH_STT, "https://docs.fish.audio/developer-guide/models-pricing/deprecations"),
+)
+
+_LIMITS["asr-1.0"] = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=50 * _MIB, max_input_duration_seconds=500,
+    supported_input_formats=("wav", "aiff", "flac", "m4a", "mp3", "aac", "opus", "ogg"),
+    supports_segment_timestamps=True, supports_word_timestamps=True, supports_diarization=True,
+    supports_prompt=False, supports_keyterms=False,
+    supported_languages=("zh", "yue", "en", "ja", "ko", "th", "vi", "id", "ms", "fil", "tl", "ar", "tr", "fr", "de",
+                         "es", "it", "pt", "pl", "ru", "uk"),
+    source_urls=("https://platform.minimax.io/docs/api-reference/speech-to-text",
+                 "https://platform.minimax.io/docs/guides/speech-to-text"),
+    notes="POST /v1/speech_to_text (paid accounts): an upload (no URL input) of up to 500 seconds and 50 MB; 20 "
+          "languages or a mix; speakers always labelled with timestamps (verbose_json), sentences or words timed.",
+)
+
+_GEMINI_STT = ("https://ai.google.dev/gemini-api/docs/transcribe",
+               "https://ai.google.dev/gemini-api/docs/models/gemini-transcribe-1")
+_gemini_stt = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=2048 * _MIB,
+    supported_input_formats=("wav", "mp3", "aiff", "aac", "ogg", "opus", "flac", "mpeg", "m4a", "webm"),
+    supports_segment_timestamps=True, supports_word_timestamps=True, supports_diarization=True, max_speakers=8,
+    supports_prompt=False, supports_keyterms=True, max_keyterms=1000, source_urls=_GEMINI_STT,
+    notes="generateContent with audioTranscriptionConfig: 93 languages detected (code-switching included), every "
+          "word timed, up to 8 speakers labelled on recordings of up to 15 minutes, up to 1,000 custom vocabulary "
+          "terms. Up to 20 MB inline, else through the Files API (2 GB).",
+)
+_LIMITS["gemini-transcribe-1"] = replace(_gemini_stt, max_input_duration_seconds=8 * 3600,
+    notes="Gemini Transcribe 1 (2026-12-10), Google's recommended model: up to 8 hours. " + _gemini_stt.notes)
+_LIMITS["gemini-3.5-transcribe"] = replace(_gemini_stt, max_input_duration_seconds=3600,
+    replacement="gemini-transcribe-1",
+    notes="Gemini 3.5 Transcribe (2026-08-26), replaced by gemini-transcribe-1 with the same request: up to an "
+          "hour, 30 minutes with timestamps or speakers. " + _gemini_stt.notes,
+    source_urls=(*_GEMINI_STT, "https://ai.google.dev/gemini-api/docs/models/gemini-3.5-transcribe"))
+
+# Vertex AI transcribes by asking a Gemini model (audio understanding), not with a transcription model of its own.
+_vertex_stt = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=256 * _MIB,
+    max_input_duration_seconds=2 * 3600,
+    supported_input_formats=("aac", "flac", "mp3", "m4a", "mpeg", "mp4", "ogg", "opus", "pcm", "wav", "webm"),
+    supports_segment_timestamps=True, supports_word_timestamps=False, supports_diarization=True,
+    supports_prompt=True, supports_keyterms=True,
+    source_urls=("https://docs.cloud.google.com/gemini/platform/models/capabilities/audio-understanding",),
+    notes="A Gemini model asked to transcribe (structured JSON segments, audioTimestamp): speakers, context and key "
+          "terms are instructions; no word timestamps. Up to 256 MB inline; the gateway takes up to two hours so the "
+          "transcript fits the model's output. Priced by tokens (set a price in catalog.models).",
+)
+for _model in ("gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash"):
+    _MODALITY_LIMITS[(_model, "transcription")] = _vertex_stt
+
+_AZURE_STT = ("https://learn.microsoft.com/en-us/azure/ai-services/speech-service/fast-transcription-create",
+              "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits")
+_azure_stt = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=500 * _MIB,
+    max_input_duration_seconds=5 * 3600,
+    supported_input_formats=("wav", "mp3", "ogg", "opus", "flac", "wma", "aac", "amr", "webm"),
+    supports_segment_timestamps=True, supports_word_timestamps=True, supports_diarization=True, max_speakers=35,
+    supports_prompt=False, supports_keyterms=True, source_urls=_AZURE_STT,
+    notes="Fast transcription (api-version 2025-10-15, paid S0 resources): an upload or a URL Azure fetches, up to "
+          "500 MB and 5 hours; timed phrases and words, 2-35 speakers labelled, a phrase list; the language is a "
+          "locale, detected when none is given.",
+)
+_LIMITS["azure-transcribe"] = replace(_azure_stt, notes="Azure Transcribe, the default model. " + _azure_stt.notes)
+_LIMITS["azure-llm-speech"] = replace(_azure_stt, supports_prompt=True,
+    notes="Azure LLM Speech (enhancedMode): 100+ languages detected; a prompt of up to 20,000 characters guides the "
+          "transcript's form. " + _azure_stt.notes,
+    source_urls=(*_AZURE_STT, "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/llm-speech"))
+_mai = replace(_azure_stt, max_speakers=None, supported_input_formats=("wav", "mp3", "flac", "ogg", "opus"),
+               source_urls=(*_AZURE_STT,
+                            "https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe"))
+_LIMITS["mai-transcribe-2.5"] = replace(_mai, max_keyterms=10000,
+    notes="MAI-Transcribe-2.5 (preview, in fewer regions): 65 languages; WAV, MP3, FLAC or Ogg-Opus; key terms up to "
+          "10,000 words; no speaker count. " + _azure_stt.notes)
+_LIMITS["mai-transcribe-2"] = replace(_mai, max_keyterms=200,
+    notes="MAI-Transcribe-2 (in fewer regions): 60 languages; WAV, MP3, FLAC or Ogg-Opus; up to 200 key terms; no "
+          "speaker count. " + _azure_stt.notes)
+
+# Model Studio speech recognition (checked 2026-12-17): short recordings (up to 5 minutes) in one call, long ones
+# (up to 12 hours, 2 GB, read from a URL; inline ones go to 48-hour temporary storage) queued.
+_MODEL_STUDIO_STT = ("https://help.aliyun.com/en/model-studio/non-realtime-speech-recognition-user-guide",
+                     "https://help.aliyun.com/en/model-studio/qwen-audio-asr-http-api",
+                     "https://help.aliyun.com/en/model-studio/qwen-audio-asr-filetrans-http-api")
+_ms_formats = ("aac", "amr", "avi", "flac", "flv", "m4a", "mkv", "mov", "mp3", "mp4", "mpeg", "ogg", "opus", "wav",
+               "webm", "wma", "wmv")
+_ms_sync = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=100 * _MIB, max_input_duration_seconds=300,
+    supported_input_formats=_ms_formats, supports_segment_timestamps=True, supports_word_timestamps=True,
+    supports_diarization=False, supports_prompt=False, supports_keyterms=False, source_urls=_MODEL_STUDIO_STT,
+    notes="One call (POST /services/aigc/multimodal-generation/generation): up to 5 minutes, timed sentences and words.",
+)
+_ms_queued = replace(_ms_sync, max_input_bytes=2048 * _MIB, max_input_duration_seconds=12 * 3600,
+    supports_diarization=True, max_speakers=100,
+    notes="Queued (POST /services/audio/asr/transcription, then /tasks/{id}): up to 12 hours and 2 GB read from a URL "
+          "(an inline recording goes to 48-hour temporary storage first); timed sentences and words; speakers labelled "
+          "on request (2-100).")
+_LIMITS["qwen-audio-3.1-asr-flash"] = replace(_ms_sync, supports_diarization=True, supports_prompt=True,
+    supports_keyterms=True, max_keyterms=2000,
+    notes="Qwen-Audio 3.1 ASR (2026-09-21), Model Studio's recommended model: speakers labelled (the language hint is "
+          "then ignored), context messages (a prompt of up to 2,000 characters) and instant hotwords. Priced by tokens. "
+          + _ms_sync.notes)
+_LIMITS["qwen-audio-3.0-asr-flash"] = replace(_ms_sync, supports_prompt=True, supports_keyterms=True, max_keyterms=2000,
+    notes="Qwen-Audio 3.0 ASR (2026-07-30): context and instant hotwords. " + _ms_sync.notes)
+_LIMITS["fun-asr-flash-2026-06-15"] = replace(_ms_sync, notes="Fun-ASR-Flash (2026-06-17). " + _ms_sync.notes,
+    source_urls=(*_MODEL_STUDIO_STT,
+                 "https://help.aliyun.com/en/model-studio/fun-asr-flash-recorded-speech-recognition-http-api"))
+_LIMITS["qwen-audio-3.1-asr-flash-filetrans"] = replace(_ms_queued, supports_prompt=True, supports_keyterms=True,
+    max_keyterms=2000, notes="Qwen-Audio 3.1 ASR FileTrans (2026-09-21): context and instant hotwords; priced by tokens. "
+                             + _ms_queued.notes)
+_LIMITS["qwen-audio-3.0-asr-flash-filetrans"] = replace(_ms_queued, supports_prompt=True, supports_keyterms=True,
+    max_keyterms=2000, notes="Qwen-Audio 3.0 ASR FileTrans (2026-07-30): context and instant hotwords. "
+                             + _ms_queued.notes)
+_LIMITS["fun-asr"] = replace(_ms_queued, supports_keyterms=True, max_keyterms=2000,
+    notes="Fun-ASR: instant hotwords. " + _ms_queued.notes,
+    source_urls=(*_MODEL_STUDIO_STT,
+                 "https://help.aliyun.com/en/model-studio/fun-asr-recorded-speech-recognition-http-api"))
+for _model, _note in (("paraformer-v2", "Paraformer v2 (Beijing only). "),
+                      ("paraformer-8k-v2", "Paraformer v2 for 8 kHz telephone audio (Beijing only). ")):
+    _LIMITS[_model] = replace(_ms_queued, supported_languages=("zh", "en", "ja", "yue", "ko", "de", "fr", "ru"),
+        notes=_note + _ms_queued.notes,
+        source_urls=(*_MODEL_STUDIO_STT,
+                     "https://help.aliyun.com/en/model-studio/paraformer-recorded-speech-recognition-restful-api"))
+# Qwen3-ASR-Flash and its FileTrans retire on 2027-03-01 (notice of 2026-11-30); Qwen-Audio 3.1 ASR replaces them.
+_QWEN3_ASR_RETIREMENT = dict(deprecated_on="2026-11-30", retired_on="2027-03-01")
+_LIMITS["qwen3-asr-flash"] = replace(_ms_sync, max_input_bytes=10 * _MIB, supports_segment_timestamps=False,
+    supports_word_timestamps=False, supports_prompt=True, replacement="qwen-audio-3.1-asr-flash",
+    supported_input_formats=(*(f for f in _ms_formats if f not in ("m4a", "mov", "mp4")), "aiff"),
+    **_QWEN3_ASR_RETIREMENT,
+    notes="Qwen3-ASR-Flash: text only, up to 10 MB; context as a system message. Retires on 2027-03-01.",
+    source_urls=(*_MODEL_STUDIO_STT, "https://help.aliyun.com/en/model-studio/qwen-asr-api-reference",
+                 "https://help.aliyun.com/en/model-studio/model-depreciation"))
+_LIMITS["qwen3-asr-flash-filetrans"] = replace(_ms_queued, supports_diarization=False, max_speakers=None,
+    replacement="qwen-audio-3.1-asr-flash-filetrans", **_QWEN3_ASR_RETIREMENT,
+    notes="Qwen3-ASR-Flash FileTrans: timed sentences and words, no speakers. Retires on 2027-03-01.",
+    source_urls=(*_MODEL_STUDIO_STT, "https://help.aliyun.com/en/model-studio/qwen-asr-api-reference",
+                 "https://help.aliyun.com/en/model-studio/model-depreciation"))
+
+# Volcengine Doubao Speech file recognition (checked 2026-12-17; its own API key, model ids are resource ids) and Seed
+# models on Ark asked to transcribe (the Ark key).
+_DOUBAO_STT = ("https://docs.volcengine.com/docs/6561/2606791", "https://docs.volcengine.com/docs/6561/2606792",
+               "https://docs.byteplus.com/en/docs/byteplusvoice/asraudiofilesubmittask")
+_doubao = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=512 * _MIB,
+    max_input_duration_seconds=5 * 3600,
+    supported_input_formats=("wav", "mp3", "ogg", "opus", "aac", "m4a", "amr", "spx", "pcm"),
+    supports_segment_timestamps=True, supports_word_timestamps=True, supports_diarization=True,
+    supports_prompt=True, supports_keyterms=True, max_keyterms=5000, source_urls=_DOUBAO_STT,
+    notes="Queued (/api/v3/auc/bigmodel/submit, then /query): a recording read from a URL, up to 5 hours and 512 MB; "
+          "timed utterances and words; speakers, hotwords and context for Chinese and English speech. Priced in CNY.",
+)
+_LIMITS["volc.seedasr.auc"] = replace(_doubao, notes="Doubao Speech ASR 2.0 (Seed ASR 2.0). " + _doubao.notes)
+_LIMITS["volc.bigasr.auc"] = replace(_doubao, notes="Doubao Speech ASR 1.0 (historical). " + _doubao.notes)
+_LIMITS["volc.bigasr.auc_turbo"] = replace(_doubao, max_input_bytes=100 * _MIB, max_input_duration_seconds=2 * 3600,
+    notes="Flash (/recognize/flash): answers at once, takes a URL or base64, up to 2 hours and 100 MB; no longer "
+          "offered to new users. Priced in CNY.",
+    source_urls=(*_DOUBAO_STT, "https://docs.volcengine.com/docs/zh/doubao-voice/recording-file-recognition-lite-http"))
+_LIMITS["volc.seedasr.auc_turbo"] = replace(_LIMITS["volc.bigasr.auc_turbo"],
+    notes="BytePlus Seed ASR 2.0 fast mode (voice.ap-southeast-1.bytepluses.com): a URL or base64, up to 2 hours and "
+          "100 MB.",
+    source_urls=("https://docs.byteplus.com/en/docs/byteplusvoice/asraudiofile-flash",))
+_ark_stt = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=25 * _MIB, max_input_duration_seconds=7200,
+    supported_input_formats=("mp3", "wav", "aac", "m4a"),
+    supports_segment_timestamps=True, supports_word_timestamps=False, supports_diarization=True,
+    supports_prompt=True, supports_keyterms=True,
+    source_urls=("https://docs.volcengine.com/docs/zh/ark/audio-understanding",),
+    notes="A Seed model on Ark asked to transcribe (/chat/completions, input_audio): up to 25 MB and 120 minutes of "
+          "MP3, WAV, AAC or M4A; segments, speakers, context and key terms are instructions; no word timestamps. "
+          "Priced by tokens in CNY.",
+)
+for _model in ("doubao-seed-2-2-turbo-261215", "doubao-seed-2-1-lite-260915", "doubao-seed-2-0-lite-260428",
+               "doubao-seed-2-0-mini-260428"):
+    _MODALITY_LIMITS[(_model, "transcription")] = _ark_stt
+
+# OpenRouter routes transcriptions to other providers' models by author/slug; what each takes is in its catalogue
+# (GET /api/v1/audio/transcriptions/models). A prompt reaches only the providers that honor it (OpenAI's here).
+_OPENROUTER_STT = ("https://openrouter.ai/docs/guides/overview/multimodal/stt",
+                   "https://openrouter.ai/api/v1/audio/transcriptions/models")
+_openrouter_stt = ModelLimits(
+    modality="transcription", input_modalities=(_AUDIO,), max_input_bytes=25 * _MIB,
+    supports_segment_timestamps=False, supports_word_timestamps=False, supports_diarization=False,
+    supports_prompt=False, supports_keyterms=False, source_urls=_OPENROUTER_STT,
+    notes="Through OpenRouter (base64 audio of up to 25 MB; upstream providers time out after 60 s).",
+)
+for _model, _fields in (
+    ("openai/gpt-transcribe", dict(supports_prompt=True, supports_keyterms=True, max_keyterms=1000)),
+    ("openai/gpt-4o-transcribe", dict(supports_prompt=True, supports_keyterms=True, max_keyterms=1000,
+                                      **_OPENAI_STT_RETIREMENT)),
+    ("openai/gpt-4o-mini-transcribe", dict(supports_prompt=True, supports_keyterms=True, max_keyterms=1000,
+                                           **_OPENAI_STT_RETIREMENT)),
+    ("openai/whisper-1", dict(supports_prompt=True, supports_keyterms=True, max_keyterms=1000,
+                              supports_segment_timestamps=True, supports_word_timestamps=True,
+                              **_OPENAI_STT_RETIREMENT)),
+    ("x-ai/grok-stt-2.0", dict(supports_keyterms=True, max_keyterms=100, supports_segment_timestamps=True,
+                               supports_word_timestamps=True)),
+    ("elevenlabs/scribe-v2", dict(supports_keyterms=True, max_keyterms=1000, supports_segment_timestamps=True,
+                                  supports_word_timestamps=True, supports_diarization=True)),
+    ("google/gemini-3.5-transcribe", dict(supports_keyterms=True, max_keyterms=1000)),
+    ("deepgram/nova-3", dict(supports_keyterms=True, max_keyterms=1000, supports_diarization=True,
+                             supports_segment_timestamps=None, supports_word_timestamps=None)),
+    ("assemblyai/universal-3-6-pro", dict(supports_keyterms=True, max_keyterms=100, supports_segment_timestamps=True,
+                                          supports_word_timestamps=True, supports_prompt=None)),
+    ("mistralai/voxtral-mini-transcribe-3-0", dict(supports_keyterms=True, max_keyterms=1000,
+                                                   supports_segment_timestamps=True, supports_word_timestamps=True)),
+    ("microsoft/mai-transcribe-2.5", dict(supports_keyterms=True, max_keyterms=1000, supports_diarization=True,
+                                          supports_segment_timestamps=True, supports_word_timestamps=True)),
+):
+    _LIMITS[_model] = replace(_openrouter_stt, **_fields)
 
 
 def limits_for(model: str, modality: str) -> ModelLimits:

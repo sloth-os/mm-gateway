@@ -90,6 +90,17 @@ const icons = {
   Routing: SlidersHorizontal,
 };
 const pages = Object.keys(icons) as Page[];
+// Task and call modalities (voice: cloned and designed voices).
+const taskModalities = [
+  "image",
+  "video",
+  "music",
+  "audio",
+  "voice",
+  "transcription",
+];
+// Modalities a key names a default backend and tag for.
+const keyModalities = ["image", "video", "music", "audio", "transcription"];
 // The console is served at <gateway prefix>/admin/ (or admin/index.html).
 // Resolve the gateway at runtime so one build works behind any proxy prefix.
 const gatewayUrl = new URL("../", window.location.href).href.replace(/\/$/, "");
@@ -840,7 +851,7 @@ function App() {
                   <h2>Your gateway at a glance.</h2>
                   <p>
                     {active} active backend{active === 1 ? "" : "s"} serving
-                    image, video, music, and audio.
+                    image, video, music, audio, and transcription.
                   </p>
                 </div>
                 <div className="banner-symbol" aria-hidden="true">
@@ -884,7 +895,7 @@ function App() {
                     <Activity size={17} />
                   </div>
                   <div className="modality-chart">
-                    {["image", "video", "music", "audio", "voice"].map(
+                    {taskModalities.map(
                       (modality) => {
                         const count = metrics.counters
                           .filter(
@@ -1133,7 +1144,7 @@ function App() {
                   }
                 >
                   <option value="">All modalities</option>
-                  {["image", "video", "music", "audio", "voice"].map(
+                  {taskModalities.map(
                     (value) => (
                       <option key={value}>{value}</option>
                     ),
@@ -1811,13 +1822,13 @@ function ResourceEditor({
                     </p>
                     <details>
                       <summary>Routing defaults & additional options</summary>
-                      {["image", "video", "music", "audio"].map((modality) =>
+                      {keyModalities.map((modality) =>
                         field(
                           `default_${modality}_backend`,
                           `Default ${modality} backend`,
                         ),
                       )}
-                      {["image", "video", "music", "audio"].map((modality) =>
+                      {keyModalities.map((modality) =>
                         field(
                           `default_${modality}_tag`,
                           `Default ${modality} tag`,

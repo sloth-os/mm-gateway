@@ -37,7 +37,9 @@ from mm_gateway.proxy import ProxyRunner
 from mm_gateway.plugins.middleware import PluginMiddleware
 from mm_gateway.plugins.store import PluginManager
 from mm_gateway.registry import Registry
-from mm_gateway.services import AudioService, ImageService, MusicService, VideoService, VoiceService
+from mm_gateway.services import (
+    AudioService, ImageService, MusicService, TranscriptionService, VideoService, VoiceService,
+)
 from mm_gateway.tasks.store import TaskStore
 
 log = get_logger("app")
@@ -115,6 +117,9 @@ def create_app(
     audio_service = AudioService(registry, task_store=task_store, voice_service=voice_service,
                                  max_sync_wait=settings.max_sync_wait, poll_interval=settings.poll_interval,
                                  sync_default=False, ledger=ledger)
+    transcription_service = TranscriptionService(registry, max_sync_wait=settings.max_sync_wait,
+                                                 poll_interval=settings.poll_interval, sync_default=False,
+                                                 ledger=ledger)
     proxy_runner = ProxyRunner()
     plugins = PluginManager(settings)
 
@@ -132,13 +137,14 @@ def create_app(
             await music_service.aclose()
             await audio_service.aclose()
             await voice_service.aclose()
+            await transcription_service.aclose()
             await proxy_runner.aclose()
             await plugins.aclose()
             log.info("gateway_stopping")
 
     app = FastAPI(
         title="mm-gateway",
-        description="Provider-neutral image, video, music, speech and voice cloning gateway.",
+        description="Provider-neutral image, video, music, speech, voice cloning and transcription gateway.",
         version="0.1.0", lifespan=lifespan, root_path=settings.root_path,
     )
     app.state.settings = settings
@@ -148,6 +154,7 @@ def create_app(
     app.state.music_service = music_service
     app.state.audio_service = audio_service
     app.state.voice_service = voice_service
+    app.state.transcription_service = transcription_service
     app.state.task_store = task_store
     app.state.ledger = ledger
     app.state.proxy_runner = proxy_runner
@@ -279,6 +286,7 @@ def create_app(
         music_routes,
         proxy_routes,
         plugin_routes,
+        transcription_routes,
         video_routes,
     )
     app.include_router(meta_routes.router)
@@ -286,6 +294,7 @@ def create_app(
     app.include_router(video_routes.router)
     app.include_router(music_routes.router)
     app.include_router(audio_routes.router)
+    app.include_router(transcription_routes.router)
     app.include_router(billing_routes.router)
     app.include_router(proxy_routes.router)
     app.include_router(management_routes.router)
@@ -408,6 +417,38 @@ _SUCCESS_EXAMPLES: dict[str, dict] = {
 }
 
 _RESOURCE_EXAMPLES: dict[tuple[str, str, str], dict] = {
+    ("/v1/transcriptions", "post", "202"): {
+        "id": "trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+        "object": "transcription",
+        "model": "gateway-transcription-pro",
+        "status": "pending",
+        "outputs": [],
+        "metadata": {},
+        "created_at": "2026-12-17T12:00:00Z",
+        "links": {"self": "https://gateway.example.test/v1/transcriptions/trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P"},
+    },
+    ("/v1/transcriptions/{transcription_id}", "get", "200"): {
+        "id": "trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+        "object": "transcription",
+        "model": "gateway-transcription-pro",
+        "status": "succeeded",
+        "outputs": [{
+            "text": "Thanks for calling. How can I help?\nMy order hasn't arrived.",
+            "language": "en",
+            "duration_seconds": 4.2,
+            "segments": [
+                {"text": "Thanks for calling. How can I help?", "start_seconds": 0.0, "end_seconds": 2.1,
+                 "speaker": "speaker_0"},
+                {"text": "My order hasn't arrived.", "start_seconds": 2.4, "end_seconds": 4.2,
+                 "speaker": "speaker_1"},
+            ],
+        }],
+        "usage": {"cost": 0.000315, "cost_source": "usage", "currency": "USD", "input_duration_seconds": 4.2},
+        "metadata": {},
+        "created_at": "2026-12-17T12:00:00Z",
+        "completed_at": "2026-12-17T12:00:03Z",
+        "links": {"self": "https://gateway.example.test/v1/transcriptions/trn_01HZX4J3K7NQ8X2V9Y6R5W4T3P"},
+    },
     ("/v1/images", "post", "202"): {
         "id": "img_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
         "object": "image",
@@ -583,7 +624,7 @@ def _install_openapi_customization(app: FastAPI) -> None:
                     if path.startswith("/v1/management"):
                         error_codes = ["401", "404", "422", "503"]
                     if method == "post" and path in {"/v1/images", "/v1/videos", "/v1/music", "/v1/audio", "/v1/voices",
-                                                     "/v1/voices/designs"}:
+                                                     "/v1/voices/designs", "/v1/transcriptions"}:
                         error_codes.append("409")
                     for code in error_codes:
                         resp = responses.setdefault(

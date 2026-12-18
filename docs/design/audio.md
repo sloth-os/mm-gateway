@@ -308,7 +308,8 @@ process-local. A durable production worker/store must persist speaker ownership,
 native voice ids and credential affinity as well as generation task state.
 Upstream voice/consent deletion and revocation remain upstream account
 management operations; the current gateway exposes creation, observation,
-listing and reuse. Real-time speech streaming, transcription, voice conversion,
+listing and reuse. Transcription (speech-to-text) is its own modality, described in
+[the transcription design](transcription.md). Real-time speech streaming, voice conversion,
 multi-speaker dialogue and professional voice training are separate operations
 that this implementation does not define.
 

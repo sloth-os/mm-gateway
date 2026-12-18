@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import UTC, datetime
 
+from mm_gateway.recordings import recording_seconds, recording_type
 from mm_gateway.schemas.api import (
     AudioRequest,
     AudioTaskResponse,
+    TranscriptionRequest,
+    TranscriptionTaskResponse,
     VoiceCloneRequest,
     VoiceDesignRequest,
     VoiceResponse,
@@ -47,8 +51,10 @@ from mm_gateway.tasks.store import TaskRecord
 from mm_gateway.schemas.audio import (
     UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceDesignRequest, UnifiedVoiceRequest, UnifiedVoiceTask,
 )
+from mm_gateway.schemas.transcription import UnifiedTranscriptionRequest, UnifiedTranscriptionTask
 
-GenerationTask = UnifiedImageTask | UnifiedVideoTask | UnifiedMusicTask | UnifiedAudioTask | UnifiedVoiceTask
+GenerationTask = (UnifiedImageTask | UnifiedVideoTask | UnifiedMusicTask | UnifiedAudioTask | UnifiedVoiceTask
+                  | UnifiedTranscriptionTask)
 
 
 def _data_uri(data: str, mime_type: str) -> str:
@@ -165,6 +171,32 @@ def from_voice_design_request(body: VoiceDesignRequest) -> UnifiedVoiceDesignReq
     return UnifiedVoiceDesignRequest(model=body.model or "auto",
                                      description="\n".join(part.text for part in body.input),
                                      parameters=body.parameters.model_copy(deep=True))
+
+
+def from_transcription_request(body: TranscriptionRequest) -> UnifiedTranscriptionRequest:
+    """The recording and what the gateway knows of it: an inline one's size, container and length (measured from its
+    headers unless the client declared it)."""
+    part = body.input[0]
+    seconds, size, mime = part.duration_seconds, None, None
+    if part.uri[:5].lower() == "data:":
+        header, _, data = part.uri.partition(",")
+        blob = base64.b64decode(data)
+        size, mime = len(blob), recording_type(blob, header[5:].split(";", 1)[0])
+        if seconds is None:
+            seconds = recording_seconds(blob, mime)
+    return UnifiedTranscriptionRequest(model=body.model or "auto", audio_uri=part.uri,
+                                       parameters=body.parameters.model_copy(deep=True),
+                                       audio_seconds=seconds, audio_bytes=size, audio_mime=mime)
+
+
+def to_transcription_response(task: UnifiedTranscriptionTask, record: TaskRecord, *,
+                              self_url: str) -> TranscriptionTaskResponse:
+    usage = Usage(**task.usage.model_dump(exclude_none=True)) if task.usage else None
+    return TranscriptionTaskResponse(id=record.task_id, model=record.model, status=task.status,
+                                     outputs=task.outputs, error=_error(task), usage=_with_cost(usage, task, record),
+                                     metadata=record.metadata, created_at=_created_at(task, record),
+                                     completed_at=_completed_at(task), routing=_routing(record),
+                                     links=ResourceLinks(self=self_url))
 
 
 def to_audio_response(task: UnifiedAudioTask, record: TaskRecord, *, self_url: str) -> AudioTaskResponse:

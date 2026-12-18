@@ -230,7 +230,8 @@ def test_audio_env_config_and_model_catalogue(monkeypatch):
     assert settings.keys[0].default_audio_backend == "openai-audio"
     from mm_gateway.registry import Registry
     registry = Registry(Settings(backends=[config]))
-    assert all(model["modality"] == "audio" for model in registry.list_public_models())
+    # An audio key serves every audio service (speech, voices, transcription), and nothing else.
+    assert {model["modality"] for model in registry.list_public_models()} == {"audio", "transcription"}
     assert registry.resolve("new-speech", modality="audio")[1] == "new-speech"
 
 
