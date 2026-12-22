@@ -46,8 +46,9 @@ from mm_gateway.schemas.audio import (
     UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceDesignRequest, UnifiedVoiceRequest, UnifiedVoiceTask,
 )
 from mm_gateway.schemas.transcription import UnifiedTranscriptionRequest, UnifiedTranscriptionTask
-from mm_gateway.tasks.store import TaskStore
+from mm_gateway.tasks.store import TaskRecord, TaskStore
 from mm_gateway.tasks.supervisor import AsyncTaskSupervisor
+from mm_gateway.tasks.voices import VoiceStore
 
 log = get_logger("service")
 
@@ -86,6 +87,9 @@ class _GenerationService(Generic[TaskT]):
 
     async def _get_task(self, provider: Any, task_id: str) -> TaskT:
         raise NotImplementedError
+
+    def _task_finished(self, backend: str, task: TaskT) -> None:
+        """Called once with a task's last state, after its cost is settled."""
 
     # -- create -------------------------------------------------------------- #
 
@@ -225,6 +229,7 @@ class _GenerationService(Generic[TaskT]):
                 pinned = self._plugin_pins.pop(identity, None)
                 if pinned is not None:
                     asyncio.create_task(plugins.release(pinned))
+                self._task_finished(backend, latest)
 
         self._supervisor.start(
             provider=backend,
@@ -329,6 +334,41 @@ class VoiceService(_GenerationService[UnifiedVoiceTask]):
 
     modality = "audio"
     provider_type = VoiceProvider
+
+    def __init__(self, registry: Registry, *, voice_store: VoiceStore | None = None, **kwargs: Any):
+        super().__init__(registry, **kwargs)
+        self.voice_store = voice_store or VoiceStore()
+        # Records of voices still being made, by the provider task their monitor reports on.
+        self._being_made: dict[tuple[str, str], TaskRecord] = {}
+
+    def keep(self, record: TaskRecord) -> None:
+        """Keep the voice across restarts once it is ready: now, or when its monitor reports it finished."""
+        identity = (record.provider, record.provider_task_id or record.task_id)
+        self._being_made[identity] = record
+        voice = self._supervisor.snapshot(identity[1], provider=record.provider)
+        if voice is not None and voice.status in _TERMINAL:
+            self._task_finished(record.provider, voice)
+
+    def _task_finished(self, backend: str, task: UnifiedVoiceTask) -> None:
+        # A voice can finish before its record exists; ``keep`` then finds it finished.
+        record = self._being_made.pop((backend, task.task_id), None)
+        if record is not None and task.status == "succeeded":
+            self.voice_store.keep(record, task)
+
+    async def restore(self, task_store: TaskStore) -> None:
+        """Serve the voices an earlier process kept: owned, reusable and replayable as before the restart."""
+        voices = self.voice_store.voices()
+        for kept in voices:
+            self._supervisor.restore(provider=kept.record.provider, task=kept.voice)
+            await task_store.put(kept.record)
+        if self.voice_store.path is None:
+            log.info("voices_not_persistent", hint="set MANAGEMENT_CONFIG_PATH or VOICES_STATE_PATH")
+        else:
+            log.info("voices_restored", voices=len(voices), path=str(self.voice_store.path))
+
+    async def aclose(self) -> None:
+        await super().aclose()
+        await self.voice_store.aclose()
 
     async def _create_task(self, provider: VoiceProvider, request: UnifiedVoiceRequest | UnifiedVoiceDesignRequest,
                            *, sync: bool) -> UnifiedVoiceTask:

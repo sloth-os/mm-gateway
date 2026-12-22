@@ -1,4 +1,4 @@
-"""ElevenLabs text-to-speech, Instant Voice Cloning and Voice Design."""
+"""ElevenLabs text-to-speech (with word timings), Instant Voice Cloning and Voice Design."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ import io
 import wave
 from urllib.parse import quote
 
-from mm_gateway.providers._speech import CreatedVoice, SpeechDesignMixin, SpeechTaskMixin, inline_audio, preview_audio
+from mm_gateway.providers._speech import (
+    CreatedVoice, SpeechDesignMixin, SpeechTaskMixin, inline_audio, preview_audio, spoken_words,
+)
 from mm_gateway.providers._speech_media import load_voice_sample
 from mm_gateway.schemas.audio import AudioUsage, UnifiedAudioRequest, UnifiedVoiceDesignRequest, UnifiedVoiceRequest
 
@@ -86,9 +88,16 @@ class ElevenLabsSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
             body["voice_settings"] = {"speed": p.speed}
         if p.seed is not None:
             body["seed"] = p.seed
-        response = await self._speech_request(f"v1/text-to-speech/{quote(self._voice_id(request), safe='')}",
-                                             params={"output_format": fmt}, json=body)
-        blob = response.content
+        path = f"v1/text-to-speech/{quote(self._voice_id(request), safe='')}"
+        words = None
+        if p.timestamps == "word":
+            # The same speech with the time of every character of its text; the audio is base64 in the JSON answer.
+            answer = (await self._speech_request(f"{path}/with-timestamps", params={"output_format": fmt},
+                                                 json=body)).json()
+            blob = base64.b64decode(answer.get("audio_base64") or "", validate=True)
+            words = await self._word_timings(answer.get("alignment"))
+        else:
+            blob = (await self._speech_request(path, params={"output_format": fmt}, json=body)).content
         if not blob:
             raise ValueError("Speech provider returned empty audio")
         if p.file_format == "wav":
@@ -101,8 +110,12 @@ class ElevenLabsSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
                 writer.setframerate(rate)
                 writer.writeframes(blob)
             blob = buffer.getvalue()
-        output = inline_audio(blob, p.file_format or "mp3", sample_rate_hz=rate, channels=1)
+        output = inline_audio(blob, p.file_format or "mp3", sample_rate_hz=rate, channels=1, words=words)
         return [output], AudioUsage(input_characters=len(request.text))
+
+    async def _read_words(self, source):
+        return spoken_words(zip(source["characters"], source["character_start_times_seconds"],
+                                source["character_end_times_seconds"], strict=True))
 
     async def _clone(self, request: UnifiedVoiceRequest):
         samples = []

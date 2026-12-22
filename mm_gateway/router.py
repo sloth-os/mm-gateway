@@ -79,10 +79,15 @@ class RequestProfile:
     file_format: str | None = None
     speed: float | None = None
     wants_instructions: bool = False
+    # Speech: a seed, or a language to read the text in; a design's preview text.
+    wants_seed: bool = False
+    wants_language: bool = False
+    wants_preview_text: bool = False
     # Transcription: the recording (length and size when known, container) and what the transcript should carry.
     input_audio_seconds: float | None = None
     input_audio_bytes: int | None = None
     input_format: str | None = None
+    # Speech has timed words (``word``) too.
     timestamps: str | None = None
     wants_diarization: bool = False
     max_speakers: int | None = None
@@ -213,14 +218,18 @@ def profile_for(request: Any) -> RequestProfile:
         return RequestProfile(modality="audio", input_modalities={_AUDIO},
                               wants_voice_clone=True, input_audio_count=len(request.sample_parts()))
     if isinstance(request, UnifiedVoiceDesignRequest):
-        return RequestProfile(modality="audio", input_modalities={_TEXT}, wants_voice_design=True)
+        return RequestProfile(modality="audio", input_modalities={_TEXT}, wants_voice_design=True,
+                              wants_preview_text=request.parameters.preview_text is not None)
     if isinstance(request, UnifiedAudioRequest):
         params = request.parameters
         return RequestProfile(modality="audio", input_modalities={_TEXT},
                               prompt_chars=len(request.text), prompt_bytes=len(request.text.encode("utf-8")),
                               file_format=params.file_format,
                               sample_rate_hz=params.sample_rate_hz, speed=params.speed,
-                              wants_instructions=bool(params.instructions))
+                              wants_instructions=bool(params.instructions), wants_seed=params.seed is not None,
+                              # A locale has its own rules (Azure takes nothing else): the adapter checks it.
+                              wants_language=params.language is not None and "-" not in params.language,
+                              timestamps=params.timestamps)
     if isinstance(request, UnifiedImageRequest):
         return _image_profile(request)
     if isinstance(request, UnifiedVideoRequest):
@@ -307,12 +316,21 @@ def _fits(profile: RequestProfile, limits: ModelLimits) -> tuple[bool, int]:
         # Speech text/output limits do not constrain a clone's input recordings.
         return True, 1
     if profile.wants_voice_design:
-        # A description is not speech: the adapter's own preflight checks its length and preview text.
-        return (True, 1) if limits.supports_voice_design is True else (False, 0)
+        # A description is not speech: the adapter's own preflight checks its length and the preview text's.
+        if limits.supports_voice_design is not True \
+                or (profile.wants_preview_text and limits.supports_preview_text is False):
+            return False, 0
+        return True, 1
     if profile.file_format and limits.supported_file_formats and profile.file_format not in limits.supported_file_formats:
         return False, 0
-    if profile.wants_instructions and limits.supports_instructions is False:
-        return False, 0
+    for wanted, supported in (
+        (profile.wants_instructions, limits.supports_instructions),
+        (profile.wants_seed, limits.supports_seed),
+        (profile.wants_language, limits.supports_language),
+        (profile.timestamps == "word", limits.supports_word_timestamps),
+    ):
+        if wanted and supported is False:
+            return False, 0
     if profile.speed is not None:
         if limits.min_speed is not None and profile.speed < limits.min_speed:
             return False, 0

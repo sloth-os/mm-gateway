@@ -69,6 +69,8 @@ class GoogleSpeechMixin(SpeechDesignMixin):
             return "This model returns inline audio without a bitrate setting."
         if p.speed is not None or p.seed is not None:
             return "This model takes pace from instructions, not a speed or seed setting."
+        if p.timestamps is not None:
+            return "This model does not time its words."
         return None
 
     async def _synthesize(self, request: UnifiedAudioRequest):

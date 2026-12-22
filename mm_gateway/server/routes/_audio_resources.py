@@ -38,6 +38,8 @@ async def create_resource(state, body, key, idempotency_key, url_for, *, voice=F
         resource = respond(task, record, self_url=url_for(record.task_id))
         remember_create_response(record, resource)
         await store.put(record)
+        if voice:
+            service.keep(record)
         return resource, False
 
 

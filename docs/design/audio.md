@@ -1,7 +1,8 @@
 # Provider-neutral speech, voice cloning and voice design
 
 Research checked against official documentation on 2026-10-03; MiniMax speech and cloning, and every provider's
-voice design, re-checked on 2026-12-14, when Fish Audio was added. Speech is the `audio` output modality. Music continues to use `/v1/music`.
+voice design, re-checked on 2026-12-14, when Fish Audio was added; word timings (ElevenLabs, MiniMax) checked on
+2026-12-22. Speech is the `audio` output modality. Music continues to use `/v1/music`.
 Voice cloning creates reusable speaker identities from recordings through `/v1/voices`, and voice design creates
 them from a description through `/v1/voices/designs`; a voice's selected audio model identifies its hosting
 speech service.
@@ -175,9 +176,45 @@ Speech follows the existing strict `{model, input, parameters, routing,
 metadata}` envelope. `input` is a nonempty ordered list of text parts joined
 with newlines. `parameters.voice` defaults to the portable `default` preset.
 Other neutral controls are `instructions`, `language` (ISO code), `speed`,
-`file_format`, `sample_rate_hz`, `bitrate_kbps`, `delivery`, and `seed`. Every
+`file_format`, `sample_rate_hz`, `bitrate_kbps`, `delivery`, `seed` and `timestamps`. Every
 requested control must fit the selected model/adapter. Unknown fields and
 unsupported encoding combinations do not silently become upstream options.
+
+### What a model takes
+
+A control that does not fit is refused with a `422` before any provider call, so a client that works with whichever
+model an operator serves reads what the model takes first, from `/v1/models/limits?modality=audio`:
+
+| Limit | Says |
+|---|---|
+| `supports_voice_design`, `supports_voice_cloning` | whether `POST /v1/voices/designs` and `POST /v1/voices` can use the model |
+| `supports_preview_text` | whether a voice design takes `parameters.preview_text` (Gemini writes its own and refuses one). Where it does, 100 to 150 characters suit every provider |
+| `supports_instructions` | whether speech takes `parameters.instructions` |
+| `supports_seed` | whether speech takes `parameters.seed`. 0 to 65535 suits every provider that has one |
+| `supports_language`, `supported_languages` | whether speech takes `parameters.language` as an ISO 639 code (`fr`), and which codes when the provider lists them. Azure takes only a locale (`fr-FR`), so it does not declare it |
+| `supports_word_timestamps` | whether speech can return when each word is spoken (below) |
+| `min_speed`, `max_speed`, `supported_file_formats`, `supported_sample_rates`, `max_prompt_chars` | the ranges of the other controls |
+
+The router excludes a model documented not to take what a request asks for (`limits` in the estimate), and the
+adapter's own preflight has the last word; `tests/test_speech_timestamps.py` holds each published limit to what its
+adapter accepts. A model the catalogue does not know declares none of them; an operator adds them under
+`catalog.models.<id>`.
+
+### Word timings
+
+`parameters.timestamps: "word"` asks for the time of every word: the output carries
+`words: [{text, start_seconds, end_seconds}]`, in the names of a [transcript's words](transcription.md), relative to the
+start of the audio. Captions, dubbing and animation need no second pass through speech recognition. A word is a run of
+characters without white space, so punctuation stays with its word and a line of Chinese or Japanese is one word.
+
+| Adapter | Source |
+|---|---|
+| ElevenLabs | `POST /v1/text-to-speech/{voice_id}/with-timestamps` (the same body and formats): base64 audio and the start and end of every character of the text (`alignment`), grouped into words ([reference](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps)) |
+| MiniMax | `subtitle_enable: true` with `subtitle_type: "word"`: `data.subtitle_file` is the URL of a JSON file of segments with `timestamped_words` in milliseconds ([schema](https://platform.minimax.io/docs/api-reference/speech/t2a/api/openapi.json)), downloaded without credentials. Measured on 2026-12-22 (speech-2.8-turbo): the "words" are tokens, that is parts of words, punctuation marks and spaces (`Ro`, `s`, `ie`, `.`), and a line break has no token at all, so the gateway joins them by white space and by their offsets in the text |
+
+The other adapters have no such answer and refuse the parameter. Speech is paid for when it returns, so timings that
+are missing or cannot be read never fail the task and never make the speech again: the output comes without `words`,
+and `speech_timestamps_missing` is logged.
 
 Cloning uses the same envelope, plus required `consent`:
 
@@ -303,9 +340,28 @@ its characters. Missing operation prices stay
 unknown and are excluded by budgets/cost caps unless the existing unpriced
 budget policy is enabled.
 
-The default resource store, adapter tasks, monitors and voice mappings are
-process-local. A durable production worker/store must persist speaker ownership,
-native voice ids and credential affinity as well as generation task state.
+## Voices outlive the gateway
+
+A task is polled for minutes; a voice is an identity that a client goes on using for months, and nobody else can name
+it: its `voice_...` id is the gateway's own, and its native id is never shown. So a ready voice is kept on disk.
+
+- **What is kept.** When a clone or design is ready (`succeeded`, no verification pending), the gateway writes its
+  record (the id, the owner key's id, the backend, the model, metadata and the idempotency key with its first answer)
+  and what speaking with it needs (its name, kind, native id, credential account and the one speech model it may be
+  bound to) to one private JSON file. The preview is not kept: after a restart the voice answers without one.
+- **Where.** `VOICES_STATE_PATH` (YAML `voices.state_path`), else `voices.json` beside `MANAGEMENT_CONFIG_PATH`, on the
+  volume that keeps the management configuration. With neither, voices last as long as the process, and the gateway
+  says so when it starts (`voices_not_persistent`). The file is replaced atomically, with mode 0600; one gateway
+  process owns it.
+- **At start** the voices are read back before the first request: `GET /v1/voices`, reuse in `/v1/audio`, ownership and
+  a replayed `Idempotency-Key` behave as before the restart. A voice whose backend is gone stays in the file and is
+  refused as any other backend the key may not use, until the backend is back. A file that is not valid stops the
+  gateway from starting, as the management overlay does, rather than being overwritten by the next new voice.
+- **What is not kept.** A voice still being made (or waiting for the provider's verification) when the gateway stops is
+  lost to it, and is made again by asking again. A voice that cannot be written (a full disk) works until the restart;
+  `voice_not_saved` is logged as an error and counted in `gateway_voices_saved_total{result="failed"}`.
+
+Generation tasks, adapter state and monitors stay process-local: a durable worker or store must still persist them.
 Upstream voice/consent deletion and revocation remain upstream account
 management operations; the current gateway exposes creation, observation,
 listing and reuse. Transcription (speech-to-text) is its own modality, described in
@@ -318,7 +374,9 @@ that this implementation does not define.
 The automated suite exercises strict validation, REST/MCP parity, binary/hex/URL
 delivery, WAV headers, multipart upload ordering, verification state, account
 affinity, isolation between keys, idempotency, cached reads, failures that do not
-repeat generation, capability routing, cost estimates and budget settlement.
+repeat generation, capability routing, cost estimates and budget settlement. Voices are kept across two app instances
+on one state file (`tests/test_voice_store.py`): reuse, ownership, replays, a voice still being made, an unwritable and
+an invalid file. Word timings run against both providers' documented answers (`tests/test_speech_timestamps.py`).
 Provider tests use mocked HTTP responses derived from the documented contracts;
 they do not establish production account eligibility or audio quality. The live
 speech smoke path can exercise configured credentials without creating a clone.

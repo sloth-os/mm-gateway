@@ -577,6 +577,10 @@ class AudioParameters(BaseModel):
     bitrate_kbps: int | None = Field(None, ge=8, le=320)
     delivery: Literal["inline", "remote"] | None = None
     seed: int | None = Field(None, ge=0, le=4294967295)
+    timestamps: Literal["word"] | None = Field(
+        None, description="`word`: the output says when each word is spoken (`outputs[].words`). Only models with "
+                          "`supports_word_timestamps` take it.",
+    )
 
 
 class AudioRequest(_RequestBase):
@@ -596,6 +600,14 @@ class AudioRequest(_RequestBase):
         return self
 
 
+class SpokenWord(BaseModel):
+    model_config = _RESPONSE
+
+    text: str = Field(..., description="The word as the text writes it, with the punctuation that touches it.")
+    start_seconds: float
+    end_seconds: float
+
+
 class AudioOutput(BaseModel):
     model_config = _RESPONSE
 
@@ -604,6 +616,10 @@ class AudioOutput(BaseModel):
     sample_rate_hz: int | None = None
     channels: int | None = None
     duration_seconds: float | None = None
+    words: list[SpokenWord] | None = Field(
+        None, description="With `timestamps: word`: each word, timed from the start of the audio. Absent when the "
+                          "provider returned no usable timings.",
+    )
 
 
 class AudioTaskResponse(BaseModel):

@@ -406,6 +406,8 @@ class Settings:
     # Management uses a separate credential; generation keys never grant admin access.
     management_api_key: str | None = field(default_factory=lambda: _env("MANAGEMENT_API_KEY"))
     management_config_path: str | None = field(default_factory=lambda: _env("MANAGEMENT_CONFIG_PATH"))
+    # Cloned and designed voices, kept across restarts. Without an explicit path: voices.json beside management.json.
+    voices_state_path: str | None = field(default_factory=lambda: _env("VOICES_STATE_PATH"))
 
     # Contributor source folders and the independent plugin installation state.
     # Without an explicit state path, use plugins.json beside management.json.
@@ -607,6 +609,7 @@ class Settings:
         catalog = _section("catalog")
         budget = _section("budget")
         management = _section("management")
+        voices = _section("voices")
         plugins = _section("plugins")
         return cls(
             host=str(server.get("host", _env("HOST", "0.0.0.0") or "0.0.0.0")),
@@ -623,6 +626,7 @@ class Settings:
             enable_metrics=_bool(defaults.get("enable_metrics", _env("ENABLE_METRICS", "true"))),
             management_api_key=management.get("api_key", _env("MANAGEMENT_API_KEY")),
             management_config_path=management.get("config_path", _env("MANAGEMENT_CONFIG_PATH")),
+            voices_state_path=voices.get("state_path", _env("VOICES_STATE_PATH")),
             plugins_dir=str(plugins.get("directory", _env("PLUGINS_DIR", "./plugins"))),
             plugins_state_path=plugins.get("state_path", _env("PLUGINS_STATE_PATH")),
             plugins_watch=_bool(plugins.get("watch", _env("PLUGINS_WATCH", "true"))),

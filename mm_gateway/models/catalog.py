@@ -30,7 +30,7 @@ _OVERRIDABLE = {
     "supports_upscale", "supports_frame_interpolation", "supports_segmentation", "supports_performance",
     "supports_video_edit", "supports_video_extension",
     "supports_voice_cloning", "supports_voice_design", "supports_instructions", "max_voice_samples",
-    "max_prompt_chars",
+    "supports_seed", "supports_language", "supports_preview_text", "max_prompt_chars",
     "min_speed", "max_speed", "exclusive_frames_and_references", "supports_negative_prompt",
     "max_input_bytes", "max_input_duration_seconds", "supports_segment_timestamps", "supports_word_timestamps",
     "supports_diarization", "max_speakers", "supports_prompt", "supports_keyterms", "max_keyterms",

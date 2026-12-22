@@ -104,6 +104,16 @@ class AsyncTaskSupervisor(Generic[TaskT]):
             name=f"mm-gateway:{self.modality}:{provider}:{task.task_id}",
         )
 
+    def restore(self, *, provider: str, task: TaskT) -> None:
+        """Serve a finished task from an earlier process: no monitor, and no metrics for work not done here."""
+        if task.status not in TERMINAL_STATUSES:
+            raise ValueError("only a finished task can be restored")
+
+        async def never() -> TaskT:
+            raise RuntimeError("a restored task is never polled")
+
+        self._entries.setdefault((provider, task.task_id), _Entry(snapshot=task.model_copy(deep=True), poll=never))
+
     def snapshot(self, task_id: str, *, provider: str | None = None) -> TaskT | None:
         """Return a detached latest snapshot without awaiting provider I/O."""
         entry: _Entry[TaskT] | None = None

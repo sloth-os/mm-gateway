@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import math
 import re
 import time
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -16,7 +18,7 @@ from mm_gateway.core.base import AudioProvider, VoiceCloneProvider, VoiceDesignP
 from mm_gateway.core.exceptions import ProviderRequestError, ValidationError
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.providers._http import _map_status, make_client
-from mm_gateway.schemas.api import AudioOutput
+from mm_gateway.schemas.api import AudioOutput, SpokenWord
 from mm_gateway.schemas.audio import (
     AudioUsage, UnifiedAudioRequest, UnifiedAudioTask, UnifiedVoiceDesignRequest, UnifiedVoiceRequest,
     UnifiedVoiceTask,
@@ -56,6 +58,38 @@ def preview_audio(blob: bytes, mime_type: str | None = None, **details: Any) -> 
     if not mime.startswith("audio/"):
         mime = sniff_audio_mime(blob)
     return AudioOutput(uri=f"data:{mime};base64,{base64.b64encode(blob).decode()}", mime_type=mime, **details)
+
+
+def spoken_words(pieces: Iterable[tuple[str, float, float]]) -> list[SpokenWord]:
+    """Words from the timed pieces of a text, in order: single characters, or a provider's own tokens.
+
+    A word is a run of characters without white space, from the start of its first piece to the end of its last, so
+    punctuation stays with the word it touches and a line of Chinese or Japanese is one word. ``(text, start, end)``
+    are in seconds; a time that is not a finite number raises.
+    """
+    words: list[SpokenWord] = []
+    text, started, ended = "", 0.0, 0.0
+
+    def close() -> None:
+        nonlocal text
+        if text:
+            words.append(SpokenWord(text=text, start_seconds=round(started, 3), end_seconds=round(ended, 3)))
+        text = ""
+
+    for piece, start, end in pieces:
+        start, end = float(start), float(end)
+        if not (math.isfinite(start) and math.isfinite(end)):
+            raise ValueError("a word's time must be a finite number")
+        for character in piece:
+            if character.isspace():
+                close()
+                continue
+            if not text:
+                started = start
+            text += character
+            ended = end
+    close()
+    return words
 
 
 @dataclass
@@ -130,6 +164,22 @@ class SpeechAudioTaskMixin(AudioProvider):
             raise ProviderRequestError(f"Speech upstream returned {response.status_code}", provider=self.name,
                                        status_code=_map_status(response.status_code))
         return response
+
+    async def _read_words(self, source: Any) -> list[SpokenWord]:
+        """Adapters that can time words read them from their provider's answer; what they cannot read raises."""
+        raise NotImplementedError
+
+    async def _word_timings(self, source: Any) -> list[SpokenWord] | None:
+        """The words of speech that is already made, and paid for: timings that cannot be read are logged and left
+        out, and never fail the task (docs/design/audio.md#word-timings)."""
+        reason = "none returned"
+        try:
+            if words := await self._read_words(source):
+                return words
+        except Exception as exc:  # noqa: BLE001 - see above
+            reason = type(exc).__name__
+        log.warning("speech_timestamps_missing", provider=self.name, reason=reason)
+        return None
 
     def _validate_request(self, request: UnifiedAudioRequest | UnifiedVoiceRequest | UnifiedVoiceDesignRequest) -> None:
         if reason := self.audio_request_error(request, request.model):

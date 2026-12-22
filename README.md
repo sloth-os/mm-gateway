@@ -344,9 +344,12 @@ semantics.
 operators can add named presets in each backend's `extra.voice_presets`
 mapping. A preset selects a voice on the chosen backend. Speech parameters also
 include `instructions`, ISO `language`, `sample_rate_hz`, `bitrate_kbps`, `seed`,
-and `delivery`. Unsupported controls and encoding combinations exclude a
-candidate before any upstream generation. `inline` is the default delivery;
+`delivery` and `timestamps`. Unsupported controls and encoding combinations exclude a
+candidate before any upstream generation; `/v1/models/limits?modality=audio` says which
+controls a model takes. `inline` is the default delivery;
 MiniMax also supports `remote`. Instructions are separate from the spoken text.
+`timestamps: "word"` returns when each word is spoken (`outputs[].words`) with
+ElevenLabs and MiniMax models.
 
 Azure Text to Speech uses the official `azure-cognitiveservices-speech` SDK.
 Configure a Speech resource key and region, then select `azure-tts` (or the
@@ -474,8 +477,10 @@ voice design its own endpoint, key and (an aggregator's) model name with
 is a synonym of `<PROVIDER>_AUDIO_*`.
 
 Both creates support `Idempotency-Key`, cached non-blocking reads, and ETags.
-Audio and clone resources share the configured process-local task store and
-monitor; they do not survive a gateway restart with the default implementation.
+A ready voice, cloned or designed, survives a gateway restart: it is kept in
+`voices.json` beside `MANAGEMENT_CONFIG_PATH`, or in `VOICES_STATE_PATH` (without
+either, voices last as long as the process). Speech tasks, and a voice still being
+made, live in the process-local task store and do not.
 Speech estimates use configured `price.per_character`, `per_utf8_byte` (the
 text's UTF-8 size, as Fish Audio bills) and/or `per_request`; cloning uses
 `price.per_clone` and design `price.per_design`. MiniMax's and Fish Audio's

@@ -1,14 +1,15 @@
-"""MiniMax T2A v2, file-upload/voice-clone and voice-design translation."""
+"""MiniMax T2A v2 (with word timings), file-upload/voice-clone and voice-design translation."""
 
 from __future__ import annotations
 
+import json
 import uuid
 from urllib.parse import urlsplit
 
 from mm_gateway.providers._speech import (
-    MIME_TYPES, CreatedVoice, SpeechDesignMixin, SpeechTaskMixin, inline_audio, preview_audio,
+    MIME_TYPES, CreatedVoice, SpeechDesignMixin, SpeechTaskMixin, inline_audio, preview_audio, spoken_words,
 )
-from mm_gateway.providers._speech_media import load_voice_sample
+from mm_gateway.providers._speech_media import fetch_media, load_voice_sample
 from mm_gateway.schemas.api import AudioOutput
 from mm_gateway.schemas.audio import AudioUsage, UnifiedAudioRequest, UnifiedVoiceDesignRequest, UnifiedVoiceRequest
 
@@ -23,6 +24,8 @@ _MAX_SAMPLE_BYTES = 20_000_000
 # text_validation: the expected transcript of the cloning sample, checked by ASR.
 _MAX_VALIDATION_CHARS = 200
 _MAX_DESIGN_PREVIEW_CHARS = 500
+# A subtitle file takes about 160 bytes a character of text (measured 2026-12-22); a request has at most 9,999.
+_MAX_SUBTITLE_BYTES = 8 * 1024 * 1024
 # A prompt clip's transcript must end with punctuation (prompt_text).
 _PUNCTUATION = tuple(".!?;:,…。！？；：，、\"'”’)")
 
@@ -115,6 +118,8 @@ class MiniMaxSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
                 "output_format": "url" if p.delivery == "remote" else "hex"}
         if p.language:
             body["language_boost"] = _language_boost(p.language)
+        if p.timestamps == "word":
+            body.update(subtitle_enable=True, subtitle_type="word")
         result = _result(await self._speech_request("v1/t2a_v2", json=body))
         data = result.get("data") or {}
         if data.get("status") != 2 or not data.get("audio"):
@@ -124,7 +129,8 @@ class MiniMaxSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
         extra = result.get("extra_info") or {}
         duration = extra["audio_length"] / 1000 if extra.get("audio_length") is not None else None
         details = {"duration_seconds": duration, "sample_rate_hz": extra.get("audio_sample_rate"),
-                   "channels": extra.get("audio_channel")}
+                   "channels": extra.get("audio_channel"),
+                   "words": await self._word_timings(data.get("subtitle_file")) if p.timestamps == "word" else None}
         if p.delivery == "remote":
             if not data["audio"].startswith(("http://", "https://")):
                 raise ValueError("MiniMax returned no remote audio URL")
@@ -133,6 +139,24 @@ class MiniMaxSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
             output = inline_audio(bytes.fromhex(data["audio"]), fmt, **details)
         usage = AudioUsage(input_characters=extra.get("usage_characters", len(request.text)), duration_seconds=duration)
         return [output], usage
+
+    async def _read_words(self, source):
+        """The subtitle file: segments of timed tokens in milliseconds. A token is a part of a word, a punctuation
+        mark or a space ("Ro", "s", "ie", "."), so words are the runs between spaces. A line break has no token: only
+        the tokens' offsets in the text (``word_begin``, ``word_end``) show that something stood between them."""
+        if not source:
+            return []
+        blob, _ = await fetch_media(source, max_bytes=_MAX_SUBTITLE_BYTES, label="Word timings",
+                                    proxy_url=self.backend.extra.get("outbound_proxy"))
+        pieces, after = [], None
+        for segment in json.loads(blob):
+            for token in segment.get("timestamped_words") or []:
+                start, end = token["time_begin"] / 1000, token["time_end"] / 1000
+                if after is not None and token.get("word_begin") != after:
+                    pieces.append((" ", start, start))
+                after = token.get("word_end")
+                pieces.append((token["word"], start, end))
+        return spoken_words(pieces)
 
     async def _upload(self, uri: str, purpose: str) -> int:
         sample = await load_voice_sample(uri, proxy_url=self.backend.extra.get("outbound_proxy"))

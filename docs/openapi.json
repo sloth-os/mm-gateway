@@ -54,6 +54,21 @@
             "minLength": 1,
             "title": "Uri",
             "type": "string"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SpokenWord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `timestamps: word`: each word, timed from the start of the audio. Absent when the provider returned no usable timings.",
+            "title": "Words"
           }
         },
         "required": [
@@ -175,6 +190,19 @@
               }
             ],
             "title": "Speed"
+          },
+          "timestamps": {
+            "anyOf": [
+              {
+                "const": "word",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`word`: the output says when each word is spoken (`outputs[].words`). Only models with `supports_word_timestamps` take it.",
+            "title": "Timestamps"
           },
           "voice": {
             "default": "default",
@@ -3695,6 +3723,31 @@
           "attempts"
         ],
         "title": "SelectionHealth",
+        "type": "object"
+      },
+      "SpokenWord": {
+        "additionalProperties": true,
+        "properties": {
+          "end_seconds": {
+            "title": "End Seconds",
+            "type": "number"
+          },
+          "start_seconds": {
+            "title": "Start Seconds",
+            "type": "number"
+          },
+          "text": {
+            "description": "The word as the text writes it, with the punctuation that touches it.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "start_seconds",
+          "end_seconds"
+        ],
+        "title": "SpokenWord",
         "type": "object"
       },
       "TaskError": {

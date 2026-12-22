@@ -78,6 +78,8 @@ class DashScopeSpeechMixin(SpeechDesignMixin):
             return "This model takes a seed from 0 to 65535."
         if p.language and _primary(p.language) not in _LANGUAGES:
             return "This model does not support the requested language code."
+        if p.timestamps is not None:
+            return "This model does not time its words."
         return None
 
     async def _synthesize(self, request: UnifiedAudioRequest):

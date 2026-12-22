@@ -27,6 +27,11 @@ management:
   api_key: ${MANAGEMENT_API_KEY:}
   config_path: ${MANAGEMENT_CONFIG_PATH:}
 
+# Cloned and designed voices are kept in this private file so their ids survive a
+# restart. Leave it unset to use voices.json beside the management config_path.
+voices:
+  state_path: ${VOICES_STATE_PATH:}
+
 # Route every backend provider's outbound SDK/httpx traffic AND every pass-through
 # proxy's HTTP forwarder + WebSocket bridge through one HTTP or SOCKS5 proxy.
 # Override it per backend (`outbound_proxy:` on a backend) or per proxy

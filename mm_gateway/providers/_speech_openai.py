@@ -36,6 +36,8 @@ class OpenAISpeechMixin(SpeechTaskMixin):
             return "This speech model only exposes a fixed 24000 Hz PCM sample rate."
         if p.instructions and model in {"tts-1", "tts-1-hd"}:
             return "This speech model does not support instructions."
+        if p.timestamps is not None:
+            return "This speech model does not time its words."
         return None
 
     async def _synthesize(self, request: UnifiedAudioRequest):

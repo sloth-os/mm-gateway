@@ -826,6 +826,11 @@ export interface components {
              * @description Absolute media URI. Inline media uses a base64 data URI.
              */
             uri: string;
+            /**
+             * Words
+             * @description With `timestamps: word`: each word, timed from the start of the audio. Absent when the provider returned no usable timings.
+             */
+            words?: components["schemas"]["SpokenWord"][] | null;
         } & {
             [key: string]: unknown;
         };
@@ -847,6 +852,11 @@ export interface components {
             seed?: number | null;
             /** Speed */
             speed?: number | null;
+            /**
+             * Timestamps
+             * @description `word`: the output says when each word is spoken (`outputs[].words`). Only models with `supports_word_timestamps` take it.
+             */
+            timestamps?: "word" | null;
             /**
              * Voice
              * @description A gateway voice id from GET /v1/voices.
@@ -2203,6 +2213,20 @@ export interface components {
             rate_limited: boolean;
             /** Success Rate */
             success_rate: number | null;
+        };
+        /** SpokenWord */
+        SpokenWord: {
+            /** End Seconds */
+            end_seconds: number;
+            /** Start Seconds */
+            start_seconds: number;
+            /**
+             * Text
+             * @description The word as the text writes it, with the punctuation that touches it.
+             */
+            text: string;
+        } & {
+            [key: string]: unknown;
         };
         /** TaskError */
         TaskError: {

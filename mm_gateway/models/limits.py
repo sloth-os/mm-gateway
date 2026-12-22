@@ -124,6 +124,12 @@ class ModelLimits:
     # Makes a reusable voice from a text description (``POST /v1/voices/designs``).
     supports_voice_design: bool | None = None
     supports_instructions: bool | None = None
+    # Speech is never adapted to a model that lacks a control, so clients read these before they send one:
+    # ``parameters.seed``; ``parameters.language`` as an ISO 639 code; a design's ``parameters.preview_text``.
+    # Whether speech can time its words is ``supports_word_timestamps`` (docs/design/audio.md#what-a-model-takes).
+    supports_seed: bool | None = None
+    supports_language: bool | None = None
+    supports_preview_text: bool | None = None
     max_voice_samples: int | None = None
     min_speed: float | None = None
     max_speed: float | None = None
@@ -131,7 +137,8 @@ class ModelLimits:
     # Transcription (speech-to-text): the recording a model takes (its largest file, longest length and containers,
     # by file extension) and what it returns. The router never sends a request to a model documented to lack what
     # it asks for: timed segments or words, speaker labels (and how many speakers), a context prompt, key terms, or
-    # its language (``supported_languages``: ISO 639-1 codes, empty when any or undocumented).
+    # its language (``supported_languages``: ISO 639-1 codes, empty when any or undocumented; speech models list the
+    # languages they read the same way).
     max_input_bytes: int | None = None
     max_input_duration_seconds: float | None = None
     supported_input_formats: tuple[str, ...] = ()
@@ -201,6 +208,7 @@ class ModelLimits:
             "supports_segmentation", "supports_performance", "supports_video_edit", "supports_video_extension",
             "deprecated_on", "retired_on", "replacement",
             "supports_voice_cloning", "supports_voice_design", "supports_instructions",
+            "supports_seed", "supports_language", "supports_preview_text",
             "exclusive_frames_and_references", "supports_negative_prompt",
             "supports_segment_timestamps", "supports_word_timestamps", "supports_diarization",
             "supports_prompt", "supports_keyterms",
@@ -1307,7 +1315,7 @@ for _model in ("acestep-v15-turbo", "acestep-v15-sft", "acestep-v15-base", "aces
 # Speech constraints checked against official APIs on 2026-10-03.
 _LIMITS["azure-tts"] = ModelLimits(
     modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=False, supports_voice_design=False,
-    supports_instructions=False, min_speed=0.5, max_speed=2,
+    supports_instructions=False, supports_seed=False, supports_word_timestamps=False, min_speed=0.5, max_speed=2,
     supported_file_formats=("mp3", "wav", "pcm", "opus"),
     supported_sample_rates=(8000, 16000, 22050, 24000, 44100, 48000),
     source_urls=("https://learn.microsoft.com/en-us/azure/ai-services/speech-service/speech-services-quotas-and-limits",
@@ -1319,6 +1327,7 @@ _LIMITS["azure-tts"] = ModelLimits(
 _openai_speech = ModelLimits(
     modality="audio", input_modalities=(_TEXT,), max_prompt_chars=4096,
     supports_voice_cloning=True, max_voice_samples=1, supports_instructions=True,
+    supports_seed=False, supports_language=False, supports_word_timestamps=False,
     # OpenAI's prompt-to-voice voices work only in GPT-Live sessions, not on /v1/audio/speech.
     supports_voice_design=False,
     min_speed=0.25, max_speed=4,
@@ -1343,9 +1352,11 @@ for _model in ("tts-1", "tts-1-hd"):
 _eleven_speech = ModelLimits(
     modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=True, supports_voice_design=True,
     max_voice_samples=10, supports_instructions=False, min_speed=0.7, max_speed=1.2,
+    supports_seed=True, supports_language=True, supports_preview_text=True, supports_word_timestamps=True,
     supported_file_formats=("mp3", "pcm", "wav", "opus"),
     supported_sample_rates=(8000, 16000, 22050, 24000, 32000, 44100, 48000),
     source_urls=("https://elevenlabs.io/docs/api-reference/text-to-speech/convert",
+                 "https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps",
                  "https://elevenlabs.io/docs/api-reference/voices/ivc/create",
                  "https://elevenlabs.io/docs/api-reference/text-to-voice/design",
                  "https://elevenlabs.io/docs/api-reference/text-to-voice/create"),
@@ -1355,7 +1366,9 @@ _eleven_speech = ModelLimits(
 )
 for _model, _chars in (("eleven_v3", 5000), ("eleven_multilingual_v2", 10000),
                        ("eleven_flash_v2_5", 40000)):
-    _LIMITS[_model] = replace(_eleven_speech, max_prompt_chars=_chars)
+    # eleven_multilingual_v2 detects the language from the text and has no language setting.
+    _LIMITS[_model] = replace(_eleven_speech, max_prompt_chars=_chars,
+                              supports_language=_model != "eleven_multilingual_v2")
 # ElevenLabs lists eleven_turbo_v2_5 as deprecated in favour of eleven_flash_v2_5 without a date; 2026-10-29 is
 # the day that listing was checked.
 _LIMITS["eleven_turbo_v2_5"] = replace(_eleven_speech, max_prompt_chars=40000,
@@ -1376,10 +1389,16 @@ _MINIMAX_SPEECH_DOCS = ("https://platform.minimax.io/docs/api-reference/speech-t
                         "https://platform.minimax.io/docs/api-reference/voice-cloning-clone",
                         "https://platform.minimax.io/docs/api-reference/voice-design-design",
                         "https://platform.minimax.io/docs/guides/models-intro")
+# language_boost by ISO code; speech-01 and speech-02 lack three of them.
+_MINIMAX_LANGUAGES = tuple(
+    "zh en ar ru es fr pt de tr nl uk vi id ja it ko th pl ro el cs fi hi bg da he ms fa sk sv hr tl hu no sl ca nn ta "
+    "af".split())
+_MINIMAX_LANGUAGES_BEFORE_2_6 = tuple(code for code in _MINIMAX_LANGUAGES if code not in {"fa", "tl", "ta"})
 _minimax_speech = ModelLimits(
     modality="audio", input_modalities=(_TEXT,), max_prompt_chars=9999,
     supports_voice_cloning=True, max_voice_samples=1, supports_voice_design=True, supports_instructions=False,
-    min_speed=0.5, max_speed=2,
+    supports_seed=False, supports_language=True, supported_languages=_MINIMAX_LANGUAGES,
+    supports_preview_text=True, supports_word_timestamps=True, min_speed=0.5, max_speed=2,
     supported_file_formats=("mp3", "pcm", "flac", "wav", "opus"),
     supported_sample_rates=(8000, 16000, 22050, 24000, 32000, 44100),
     source_urls=_MINIMAX_SPEECH_DOCS,
@@ -1395,9 +1414,12 @@ for _model in ("speech-2.8-hd", "speech-2.8-turbo"):
     _LIMITS[_model] = _minimax_speech
 for _model in ("speech-2.6-hd", "speech-2.6-turbo", "speech-02-hd", "speech-02-turbo"):
     _LIMITS[_model] = replace(_minimax_speech, notes="Legacy model (MiniMax lists speech-2.8 first). "
-                                                     + _minimax_speech.notes)
+                                                     + _minimax_speech.notes,
+                              supported_languages=_MINIMAX_LANGUAGES_BEFORE_2_6 if _model.startswith("speech-02")
+                              else _MINIMAX_LANGUAGES)
 for _model, _replacement in (("speech-01-hd", "speech-2.8-hd"), ("speech-01-turbo", "speech-2.8-turbo")):
     _LIMITS[_model] = replace(_minimax_speech, deprecated_on="2026-12-14", replacement=_replacement,
+                              supported_languages=_MINIMAX_LANGUAGES_BEFORE_2_6,
                               notes="No longer listed among MiniMax's models or prices; T2A still accepts the id. "
                                     + _minimax_speech.notes)
 # The ctaigw aggregator serves speech-2.8 under its own names with MiniMax's API (T2A at .../v1/t2a_v2, voice
@@ -1412,6 +1434,7 @@ for _model in ("speech-2.8-hd", "speech-2.8-turbo"):
 _gemini_tts = ModelLimits(
     modality="audio", input_modalities=(_TEXT,), max_prompt_tokens=8192,
     supports_voice_cloning=False, supports_voice_design=True, supports_instructions=True,
+    supports_seed=False, supports_language=True, supports_preview_text=False, supports_word_timestamps=False,
     supported_file_formats=("wav", "pcm"), supported_sample_rates=(8000, 16000, 24000),
     source_urls=("https://ai.google.dev/gemini-api/docs/speech-generation",
                  "https://ai.google.dev/gemini-api/docs/voice-design",
@@ -1434,6 +1457,10 @@ _MODEL_STUDIO_SPEECH_DOCS = ("https://help.aliyun.com/en/model-studio/qwen-audio
 _dashscope_speech = ModelLimits(
     modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=False, supports_voice_design=True,
     supports_instructions=True, min_speed=0.5, max_speed=2,
+    supports_seed=True, supports_language=True, supports_preview_text=True, supports_word_timestamps=False,
+    # language_hints (Filipino is ``fil``; ``tl`` is sent as it).
+    supported_languages=("zh", "en", "fr", "de", "ja", "ko", "ru", "pt", "th", "id", "vi", "es", "it", "ms", "fil",
+                         "tl", "ar"),
     supported_file_formats=("mp3", "wav", "pcm", "opus"),
     supported_sample_rates=(8000, 12000, 16000, 22050, 24000, 44100, 48000),
     source_urls=_MODEL_STUDIO_SPEECH_DOCS,
@@ -1466,6 +1493,7 @@ _FISH_SPEECH_DOCS = ("https://docs.fish.audio/api-reference/endpoint/openapi-v1/
 _fish_speech = ModelLimits(
     modality="audio", input_modalities=(_TEXT,), supports_voice_cloning=True, max_voice_samples=20,
     supports_voice_design=True, supports_instructions=False, min_speed=0.5, max_speed=2,
+    supports_seed=False, supports_language=True, supports_preview_text=True, supports_word_timestamps=False,
     supported_file_formats=("mp3", "wav", "pcm", "opus"),
     supported_sample_rates=(8000, 16000, 24000, 32000, 44100, 48000),
     source_urls=_FISH_SPEECH_DOCS,

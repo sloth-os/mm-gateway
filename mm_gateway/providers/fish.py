@@ -138,6 +138,8 @@ class FishAudioProvider(SpeechDesignMixin, SpeechTaskMixin, FishTranscriptionMix
             return "This model takes delivery directions in [brackets] in the text, not instructions or a seed."
         if p.delivery == "remote":
             return "This model returns inline audio only."
+        if p.timestamps is not None:
+            return "This model does not time its words."
         fmt = p.file_format or "mp3"
         if fmt not in _SAMPLE_RATES:
             return "This model returns MP3, WAV, PCM or Opus audio."

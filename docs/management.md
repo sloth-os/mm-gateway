@@ -235,6 +235,12 @@ and set, for example, `MANAGEMENT_CONFIG_PATH=/app/data/management.json`.
 The image creates `/app/data` with ownership for its runtime user, so a named
 volume mounted there inherits a writable directory on first use.
 
+Cloned and designed voices are kept in `voices.json` in the same directory
+(`VOICES_STATE_PATH`, or YAML `voices.state_path`, names another file), so their
+`voice_...` ids still speak after a restart. Back it up with the configuration: the
+provider keeps the voices, but only this file knows which gateway id is which.
+See [voices outlive the gateway](design/audio.md#voices-outlive-the-gateway).
+
 ### Credential storage
 
 Startup automatically migrates plaintext credentials in the base YAML and any

@@ -107,6 +107,8 @@ class AzureProvider(SpeechAudioTaskMixin, AzureTranscriptionMixin):
             return "Voice preset is unavailable for this model."
         if p.delivery == "remote" or p.instructions is not None or p.seed is not None:
             return "Azure speech does not support remote delivery, separate instructions or seed."
+        if p.timestamps is not None:
+            return "Azure speech does not time its words here."
         if p.speed is not None and not 0.5 <= p.speed <= 2:
             return "Azure speech supports speed from 0.5 to 2."
         if p.language is not None and "-" not in p.language:

@@ -41,6 +41,7 @@ from mm_gateway.services import (
     AudioService, ImageService, MusicService, TranscriptionService, VideoService, VoiceService,
 )
 from mm_gateway.tasks.store import TaskStore
+from mm_gateway.tasks.voices import VoiceStore, voices_path
 
 log = get_logger("app")
 
@@ -112,8 +113,9 @@ def create_app(
         ledger=ledger,
     )
     task_store = task_store or TaskStore()
-    voice_service = VoiceService(registry, max_sync_wait=settings.max_sync_wait,
-                                 poll_interval=settings.poll_interval, sync_default=False, ledger=ledger)
+    voice_service = VoiceService(registry, voice_store=VoiceStore(voices_path(settings)),
+                                 max_sync_wait=settings.max_sync_wait, poll_interval=settings.poll_interval,
+                                 sync_default=False, ledger=ledger)
     audio_service = AudioService(registry, task_store=task_store, voice_service=voice_service,
                                  max_sync_wait=settings.max_sync_wait, poll_interval=settings.poll_interval,
                                  sync_default=False, ledger=ledger)
@@ -129,6 +131,7 @@ def create_app(
                  providers=list(registry.providers.keys()),
                  proxies=list(registry.proxy_names()))
         await plugins.start()
+        await voice_service.restore(task_store)
         try:
             yield
         finally:
