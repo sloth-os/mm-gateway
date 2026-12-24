@@ -21,7 +21,7 @@ from mm_gateway.core.exceptions import GatewayError
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.observability.metrics import STORE as METRICS
 from mm_gateway.observability.selection import STORE as SELECTION
-from mm_gateway.registry import Registry, _PROVIDER_CLASSES
+from mm_gateway.registry import MODALITIES, Registry, _PROVIDER_CLASSES
 from mm_gateway.schemas.management import ManagedBackend, ManagementConfig, REDACTED
 from mm_gateway.secrets import SecretError, SecretStore, atomic_write, is_header_map, is_secret
 
@@ -117,7 +117,7 @@ def load_management_config(settings: Settings) -> Settings:
 
 
 def _persist(path: str, config: ManagementConfig) -> None:
-    encrypted = SecretStore(path).encrypt(config.model_dump())
+    encrypted = SecretStore(path).encrypt(config.model_dump(mode="json"))
     atomic_write(path, json.dumps(encrypted, indent=2, allow_nan=False) + "\n")
 
 
@@ -130,7 +130,7 @@ class ManagementService:
 
     def configuration(self) -> dict:
         settings = self.app.state.settings
-        config = config_from_settings(settings).model_dump()
+        config = config_from_settings(settings).model_dump(mode="json")
         redacted = _redact(config)
         # Alias names are public identifiers, even when they contain words such
         # as "token". Do not interpret those map keys as credential field names.
@@ -201,7 +201,7 @@ class ManagementService:
         try:
             merged = _restore(incoming.model_dump(), config_from_settings(settings).model_dump())
             config = ManagementConfig.model_validate(merged)
-            json.dumps(config.model_dump(), allow_nan=False)
+            json.dumps(config.model_dump(mode="json"), allow_nan=False)
             new_settings = settings_from_config(settings, config)
             plugins = self.app.state.plugins
             factories = plugins.provider_factories()
@@ -296,11 +296,13 @@ class ManagementService:
             service = getattr(self.app.state, f"{record.modality}_service")
             snapshot = service._supervisor.summary(record.provider_task_id or record.task_id,
                                                     provider=record.provider)
+            routing = record.routing or {}
             entries.append({"id": record.task_id, "owner_key_id": record.owner_key_id,
                             "backend": record.provider, "model": record.model,
-                            "modality": record.modality, "status": snapshot["status"] if snapshot else "pending",
-                            "created_at": record.created_at,
-                            "completed_at": snapshot["completed_at"] if snapshot else None})
+                            "modality": record.modality, "created_at": record.created_at,
+                            "attempts": routing.get("attempts"), "fallback": routing.get("fallback", False),
+                            "estimated_cost_usd": routing.get("estimated_cost"),
+                            **(snapshot or {"status": "pending"})})
         return sorted(entries, key=lambda task: (task["created_at"], task["id"]), reverse=True)
 
     async def status(self) -> dict:
@@ -317,17 +319,45 @@ class ManagementService:
         return {"status": "ok", "version": self.app.version,
                 "uptime_seconds": time.monotonic() - self.started_at, "revision": self.revision,
                 "persistent": bool(settings.management_config_path), "metrics_enabled": settings.enable_metrics,
+                "usage_persistent": getattr(self.app.state.ledger, "store", None) is not None,
                 "backend_types": sorted(_PROVIDER_CLASSES.keys() | registry.provider_factories.keys()), "backends": backends,
                 "proxies": [{"domain": p.host, "enabled": p.enabled, "active": p.host in registry._proxies,
                              "accounts": [aid for aid, _ in p.enumerate_accounts()]} for p in settings.proxies],
                 "keys_count": len(settings.keys), "enabled_keys_count": sum(k.enabled for k in settings.keys),
                 "tasks_by_status": dict(Counter(task["status"] for task in await self.tasks()))}
 
+    def _resources(self):
+        state = self.app.state
+        providers = state.registry.providers
+        for key in state.settings.keys:
+            yield "key", key.id, ""
+        for backend in state.settings.backends:
+            yield "backend", backend.name, ""
+            for account, *_ in backend.accounts():
+                yield "account", account, backend.name
+            for alias in backend.model_aliases:
+                yield "alias", alias, ""
+            provider = providers.get(backend.name)
+            for modality in MODALITIES:
+                for model in getattr(provider, f"{modality}_models", (backend.models or {}).get(modality, [])):
+                    yield "model", model, modality
+        for modality in (*MODALITIES, "voice"):
+            yield "modality", modality, ""
+        for profile in state.settings.routing_profiles:
+            yield "profile", profile, ""
+        for proxy in state.settings.proxies:
+            yield "proxy", proxy.host, ""
+            for account, _ in proxy.enumerate_accounts():
+                yield "proxy_account", account, proxy.host
+        for plugin_id in state.plugins._records:
+            yield "plugin", plugin_id, ""
+
     def metrics(self) -> dict:
         enabled = self.app.state.settings.enable_metrics
         values = METRICS.snapshot() if enabled else {"counters": [], "histograms": []}
         return {"collected_at": datetime.now(timezone.utc).isoformat(), "enabled": enabled,
-                **values, "selection": list(SELECTION.snapshot().values()) if enabled else []}
+                **values, "selection": list(SELECTION.snapshot().values()) if enabled else [],
+                "resources": self.app.state.registry.activity.snapshot(self._resources()) if enabled else []}
 
     def usage(self, key_id: str | None = None) -> dict:
         keys = self.app.state.settings.keys

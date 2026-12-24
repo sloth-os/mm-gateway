@@ -659,7 +659,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Spend and budgets of the authenticated key */
+        /** Spend and request quotas of the authenticated key */
         get: operations["getUsage"];
         put?: never;
         post?: never;
@@ -1393,6 +1393,11 @@ export interface components {
              * @default true
              */
             enabled: boolean;
+            /**
+             * Expires At
+             * @description Reject new requests at or after this timestamp. Include Z or a UTC offset.
+             */
+            expires_at?: string | null;
             /** Extra */
             extra?: {
                 [key: string]: unknown;
@@ -1401,6 +1406,21 @@ export interface components {
             id: string;
             /** Key */
             key: string;
+            /**
+             * Rate Limit Rpm
+             * @description Maximum requests in a rolling 60-second window.
+             */
+            rate_limit_rpm?: number | null;
+            /**
+             * Total Cost Limit Usd
+             * @description Lifetime generation spend cap, including reservations.
+             */
+            total_cost_limit_usd?: number | null;
+            /**
+             * Total Request Limit
+             * @description Lifetime number of generation and proxy requests.
+             */
+            total_request_limit?: number | null;
         };
         /** ManagedProxy */
         ManagedProxy: {
@@ -1447,12 +1467,27 @@ export interface components {
         };
         /** ManagedTask */
         ManagedTask: {
+            /** Account */
+            account?: string | null;
+            /** Attempts */
+            attempts?: number | null;
             /** Backend */
             backend: string;
             /** Completed At */
             completed_at?: number | null;
+            /** Cost Usd */
+            cost_usd?: number | null;
             /** Created At */
             created_at: number;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Estimated Cost Usd */
+            estimated_cost_usd?: number | null;
+            /**
+             * Fallback
+             * @default false
+             */
+            fallback: boolean;
             /** Id */
             id: string;
             /**
@@ -1526,6 +1561,8 @@ export interface components {
             enabled: boolean;
             /** Histograms */
             histograms: components["schemas"]["HistogramSample"][];
+            /** Resources */
+            resources: components["schemas"]["ResourceMetrics"][];
             /** Selection */
             selection: components["schemas"]["SelectionHealth"][];
         };
@@ -1559,6 +1596,8 @@ export interface components {
             };
             /** Uptime Seconds */
             uptime_seconds: number;
+            /** Usage Persistent */
+            usage_persistent: boolean;
             /** Version */
             version: string;
         };
@@ -2105,6 +2144,28 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /**
+         * RequestUsage
+         * @description Admitted creates and proxy requests, counted once across upstream retries.
+         */
+        RequestUsage: {
+            /** Last Minute */
+            last_minute: number;
+            /** Limit */
+            limit?: number | null;
+            /** Rate Limit Rpm */
+            rate_limit_rpm?: number | null;
+            /** Rate Remaining */
+            rate_remaining?: number | null;
+            /** Remaining */
+            remaining?: number | null;
+            /** Retry After Seconds */
+            retry_after_seconds?: number | null;
+            /** Used */
+            used: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** ResourceLinks */
         ResourceLinks: {
             /**
@@ -2114,6 +2175,37 @@ export interface components {
             self: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * ResourceMetrics
+         * @description One process lifetime aggregate. A parent identifies the account owner or model modality.
+         */
+        ResourceMetrics: {
+            /** Failed */
+            failed: number;
+            /** In Flight */
+            in_flight: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "key" | "backend" | "account" | "model" | "alias" | "modality" | "profile" | "proxy" | "proxy_account" | "plugin" | "route";
+            /** Last Seen */
+            last_seen: number | null;
+            /** Mean Duration S */
+            mean_duration_s: number | null;
+            /** Name */
+            name: string;
+            /** Parent */
+            parent: string | null;
+            /** Rejected */
+            rejected: number;
+            /** Requests */
+            requests: number;
+            /** Spent Usd */
+            spent_usd: number;
+            /** Succeeded */
+            succeeded: number;
         };
         /**
          * RoutingAdjustment
@@ -2482,7 +2574,7 @@ export interface components {
         };
         /**
          * UsageResponse
-         * @description Spend, reservations and budgets of the authenticated key.
+         * @description Period and lifetime spend, reservations and request quotas of the authenticated key.
          */
         UsageResponse: {
             /**
@@ -2491,6 +2583,16 @@ export interface components {
              * @constant
              */
             currency: "USD";
+            /**
+             * Expired
+             * @default false
+             */
+            expired: boolean;
+            /**
+             * Expires At
+             * @description The key's expiry time in UTC, when configured.
+             */
+            expires_at?: string | null;
             key: components["schemas"]["BudgetState"];
             /** Models */
             models?: components["schemas"]["ModelSpend"][];
@@ -2501,8 +2603,10 @@ export interface components {
              */
             object: "usage";
             period: components["schemas"]["UsagePeriod"];
+            requests: components["schemas"]["RequestUsage"];
             /** Scopes */
             scopes?: components["schemas"]["BudgetState"][];
+            total: components["schemas"]["BudgetState"];
         } & {
             [key: string]: unknown;
         };
@@ -3021,6 +3125,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description Every upstream account failed. */
             502: {
                 headers: {
@@ -3110,6 +3225,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3211,6 +3337,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description Every upstream account failed. */
             502: {
                 headers: {
@@ -3300,6 +3437,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3401,6 +3549,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description Every upstream account failed. */
             502: {
                 headers: {
@@ -3490,6 +3649,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3591,6 +3761,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description Every upstream account failed. */
             502: {
                 headers: {
@@ -3664,8 +3845,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The estimated cost exceeds the remaining key or scope budget. */
+            402: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3703,6 +3893,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3769,7 +3970,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3880,7 +4081,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4005,8 +4206,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The estimated cost exceeds the remaining key or scope budget. */
+            402: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4044,6 +4254,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4110,7 +4331,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4248,7 +4469,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4333,7 +4554,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackendModelCatalog"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4393,7 +4614,7 @@ export interface operations {
                     "application/json": components["schemas"]["BackendModelDiscovery"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4458,7 +4679,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementConfigResponse"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4537,7 +4758,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementConfigResponse"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4611,7 +4832,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementConfigResponse"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4674,7 +4895,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementConfigResponse"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4757,7 +4978,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementConfigResponse"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4836,7 +5057,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementConfigResponse"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4910,7 +5131,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementMetrics"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4966,7 +5187,7 @@ export interface operations {
                     "application/json": components["schemas"]["PluginStore"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5029,7 +5250,7 @@ export interface operations {
                     "application/json": components["schemas"]["PluginStore"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5112,7 +5333,7 @@ export interface operations {
                     "application/json": components["schemas"]["PluginStore"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5191,7 +5412,7 @@ export interface operations {
                     "application/json": components["schemas"]["PluginStore"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5270,7 +5491,7 @@ export interface operations {
                     "application/json": components["schemas"]["PluginStore"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5349,7 +5570,7 @@ export interface operations {
                     "application/json": components["schemas"]["PluginStore"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5432,7 +5653,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementConfigResponse"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5511,7 +5732,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementConfigResponse"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5585,7 +5806,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementStatus"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5648,7 +5869,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementTaskList"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5706,7 +5927,7 @@ export interface operations {
                     "application/json": components["schemas"]["ManagementUsageList"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -6098,8 +6319,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The estimated cost exceeds the remaining key or scope budget. */
+            402: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6137,6 +6367,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6203,7 +6444,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -6340,7 +6581,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -6463,8 +6704,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The estimated cost exceeds the remaining key or scope budget. */
+            402: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6502,6 +6752,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6568,7 +6829,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -6720,7 +6981,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -6797,7 +7058,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Spend, reservations and budgets for the current period. */
+            /** @description Current and lifetime spend, reservations and request limits. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6815,7 +7076,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -6938,8 +7199,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The estimated cost exceeds the remaining key or scope budget. */
+            402: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6977,6 +7247,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7043,7 +7324,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -7180,7 +7461,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -7284,7 +7565,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -7393,8 +7674,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The estimated cost exceeds the remaining key or scope budget. */
+            402: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7432,6 +7722,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7511,8 +7812,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The estimated cost exceeds the remaining key or scope budget. */
+            402: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7550,6 +7860,17 @@ export interface operations {
             /** @description Validation Error */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Total request limit or rolling per-minute limit reached. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait for a rate slot. Absent for a total request limit. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7616,7 +7937,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -7712,7 +8033,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -7823,7 +8144,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Missing or unknown API key (unauthorized). */
+            /** @description Missing, unknown or expired API key (unauthorized). */
             401: {
                 headers: {
                     [name: string]: unknown;

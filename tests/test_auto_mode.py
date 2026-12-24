@@ -401,6 +401,30 @@ def test_same_model_fallback_tries_other_backends_of_the_pinned_model():
     assert task.routing["attempts"] == 2
 
 
+def test_fallback_charges_one_request_and_tracks_both_upstreams_to_terminal_state():
+    model = "veo-3.1-generate-preview"
+    providers = [Scripted("a", [model], [ProviderRequestError("timeout")]),
+                 Scripted("b", [model], ["fail"])]
+    key = KeyConfig(id="test", key="", total_request_limit=1, rate_limit_rpm=1, total_cost_limit_usd=5)
+    app = _app(providers, keys=[key], management_api_key="admin")
+    with TestClient(app) as client:
+        body = {**_BODY, "model": model, "routing": {"fallback": "same_model"}}
+        created = client.post("/v1/videos", json=body)
+        assert created.status_code == 202
+        assert created.json()["routing"]["attempts"] == 2
+        assert _poll(client, created.headers["location"])["status"] == "failed"
+        usage = client.get("/v1/usage").json()
+        assert usage["requests"]["used"] == 1
+        assert usage["total"]["spent_usd"] == usage["total"]["reserved_usd"] == 0
+        rows = client.get("/v1/management/metrics", headers={"Authorization": "Bearer admin"}).json()["resources"]
+        activity = {(r["kind"], r["name"]): r for r in rows}
+        assert activity["key", "test"]["failed"] == 1
+        assert activity["backend", "a"]["failed"] == activity["backend", "b"]["failed"] == 1
+        assert activity["model", model]["failed"] == 2
+        assert client.post("/v1/videos", json=body).status_code == 429
+        assert [len(p.calls) for p in providers] == [1, 1]
+
+
 def test_any_fallback_moves_to_another_model_after_the_pinned_one_fails():
     a = Scripted("a", ["veo-3.1-generate-preview"],
                  [ProviderRequestError("503", status_code=503, provider="a")])

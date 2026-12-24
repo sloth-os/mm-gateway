@@ -19,12 +19,13 @@ See :mod:`mm_gateway.proxy` for the forwarding/selection/retry mechanics.
 from __future__ import annotations
 
 from typing import Annotated
+from urllib.parse import unquote_plus
 
 from fastapi import APIRouter, Depends, Path, Request, WebSocket
 from fastapi.responses import Response
 
 from mm_gateway.config import KeyConfig
-from mm_gateway.core.exceptions import ForbiddenError, UnauthorizedError
+from mm_gateway.core.exceptions import ForbiddenError, GatewayError, RequestLimitError, UnauthorizedError
 from mm_gateway.proxy import ProxyRunner, bridge_websocket
 from mm_gateway.server.auth import get_api_key, resolve_key
 
@@ -76,7 +77,13 @@ async def proxy_request(
     # Signal the response-logging middleware: this response may be a long-lived
     # event stream, so it must flow through without buffering.
     request.state.proxy_streaming = True
-    return await runner.forward(proxy, request.method, path, request)
+    activity = request.app.state.registry.activity
+    with activity.start(("key", key.id, ""), ("proxy", domain, "")) as observation:
+        request.app.state.ledger.admit_proxy(key)
+        observation.admitted = True
+        response = await runner.forward(proxy, request.method, path, request)
+        observation.finish(response.status_code < 400)
+        return response
 
 
 # Register one path operation per HTTP method so each carries a unique OpenAPI
@@ -121,12 +128,34 @@ async def proxy_websocket(
                               else "not_configured")
         return
     proxy = registry.proxy(domain)
-    # The WebSocket exposes its own headers/query_params, so pass them straight
-    # to the bridge. Wrapping a websocket scope in a Starlette ``Request`` is
-    # not possible: its constructor asserts ``scope["type"] == "http"``.
-    await bridge_websocket(
-        proxy, path, websocket.url.query, websocket.headers, websocket,
-    )
+    with registry.activity.start(("key", key.id, ""), ("proxy", domain, "")) as observation:
+        try:
+            app.state.ledger.admit_proxy(key)
+        except UnauthorizedError as exc:
+            observation.finish(False, rejected=True)
+            await websocket.close(code=4401, reason=exc.code)
+            return
+        except GatewayError as exc:
+            limited = isinstance(exc, RequestLimitError)
+            observation.finish(False, rejected=limited)
+            await websocket.close(code=4429 if limited else 4503, reason=exc.code)
+            return
+        observation.admitted = True
+        connected = await bridge_websocket(
+            proxy, path, _upstream_query(websocket, token), websocket.headers, websocket, activity=registry.activity,
+        )
+        observation.finish(connected)
+
+
+def _upstream_query(websocket: WebSocket, token: str | None) -> str:
+    """Strip the gateway credential, preserving other parameters byte for byte."""
+    parts = []
+    for part in websocket.url.query.split("&"):
+        name, _, value = part.partition("=")
+        if unquote_plus(name) in {"access_token", "token"} and unquote_plus(value) == token:
+            continue
+        parts.append(part)
+    return "&".join(parts)
 
 
 def _ws_token(websocket: WebSocket) -> str | None:

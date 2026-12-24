@@ -66,7 +66,7 @@ Use `docker compose logs -f` to follow logs and `docker compose down` to stop.
 | `POST` | `/v1/images/estimate` | Estimate the cost and routing of an image request without creating a task |
 | `POST` | `/v1/videos/estimate` | Estimate the cost and routing of a video request without creating a task |
 | `POST` | `/v1/music/estimate` | Estimate the cost and routing of a music request without creating a task |
-| `GET` | `/v1/usage` | Spend, reservations and budgets of the authenticated key |
+| `GET` | `/v1/usage` | Spend, reservations, request totals and rate limits of the authenticated key |
 | `GET` | `/health` | Liveness check |
 | `GET` | `/metrics` | Prometheus metrics |
 | `GET` | `/v1/management/status` | Admin runtime status and backend inventory |
@@ -74,9 +74,9 @@ Use `docker compose logs -f` to follow logs and `docker compose down` to stop.
 | `PUT`, `DELETE` | `/v1/management/backends/{name}` | Configure or remove a backend |
 | `PUT`, `DELETE` | `/v1/management/keys/{key_id}` | Configure, rotate, disable, or remove a generation key |
 | `PUT`, `DELETE` | `/v1/management/proxies/{domain}` | Configure or remove a proxy |
-| `GET` | `/v1/management/metrics` | Structured counters, durations, and account selection health |
+| `GET` | `/v1/management/metrics` | Per-resource activity, counters, durations and account selection health |
 | `GET` | `/v1/management/tasks` | Filtered and paginated task snapshots |
-| `GET` | `/v1/management/usage` | Spend and budgets across all generation keys |
+| `GET` | `/v1/management/usage` | Cost and request limits, usage and remaining allowances across keys |
 
 ### Management console
 
@@ -103,6 +103,13 @@ It displays real runtime metrics, task status and key usage, and manages backend
 credentials, account pools, API-key permissions and budgets, proxies and routing.
 The admin token stays in browser-tab memory. Generation keys never grant admin
 access, even when the generation API is open.
+
+In **API keys → Add API key**, generate or enter a token and optionally set an
+expiry time, total USD cost, total requests and requests per minute. Copy the
+token before saving. **Usage** shows expiry and remaining allowances.
+**Metrics → Resource activity**
+breaks down traffic, failures, rejections, latency and spend by resource.
+See [key limits and persistence](docs/management.md#api-key-limits).
 
 `MANAGEMENT_CONFIG_PATH` enables a private, atomically written configuration
 overlay that is loaded on restart. Without it, changes last for the process
@@ -749,8 +756,20 @@ catalog:
 keys:
   - id: application
     key: ${GATEWAY_API_KEY}
+    total_cost_limit_usd: 1500
+    total_request_limit: 10000
+    rate_limit_rpm: 60
+    expires_at: "2030-12-31T23:59:59Z"
     budget: {limit_usd: 500, period: month}
 ```
+
+These limits are optional. The monthly budget and total cost cap apply together.
+At `expires_at`, new requests with the key return HTTP 401 `api_key_expired`.
+Include a UTC offset or `Z` in YAML. The console uses your browser's time zone.
+Each admitted generation or proxy request counts once. The rate window covers
+the last 60 seconds. Request limits return HTTP 429, with `Retry-After` for a
+temporary rate limit. Set `USAGE_STATE_PATH` or `MANAGEMENT_CONFIG_PATH` to keep
+settled spend and request totals across restarts of a single worker.
 
 The `proxies:` section configures the general pass-through proxy surface
 described under [General pass-through proxy](#general-pass-through-proxy) above.

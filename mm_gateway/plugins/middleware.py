@@ -88,6 +88,8 @@ async def _invoke(plugin, hook, args, validate):
             raise PipelineError() from None
         return FAILED
     finally:
+        if plugin.activity is not None:
+            plugin.activity.record(("plugin", plugin.manifest.id, ""), outcome == "success", time.monotonic() - started)
         METRICS.inc_counter(
             "gateway_plugin_hooks_total",
             plugin=plugin.manifest.id,
@@ -319,6 +321,9 @@ class PluginMiddleware:
         async def process_send(message):
             nonlocal head, response, buffering
             if message["type"] == "http.response.start":
+                # Routing happened on a copy of the scope. Share only the
+                # template with the outer HTTP metrics middleware.
+                scope["state"]["route_template"] = getattr(scope.get("route"), "path", None)
                 head = dict(message)
                 headers = MutableHeaders(raw=list(message["headers"]))
                 content_type = (

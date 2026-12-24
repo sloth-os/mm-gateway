@@ -97,6 +97,8 @@ def test_create_operations_are_202_resources_with_polling_headers():
         responses = spec["paths"][path]["post"]["responses"]
         assert "200" not in responses
         assert "409" in responses
+        assert "application/problem+json" in responses["402"]["content"]
+        assert "Retry-After" in responses["429"]["headers"]
         created = responses["202"]
         assert set(created["headers"]) == {
             "ETag",

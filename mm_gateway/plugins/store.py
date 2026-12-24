@@ -151,6 +151,8 @@ class PluginManager(PluginExtensions):
     async def _prepare_publication(self, plugin_id, loaded):
         active = {k: v for k, v in self._active.items() if k != plugin_id}
         if loaded:
+            if self.app is not None:
+                loaded.activity = self.app.state.registry.activity
             active[plugin_id] = loaded
         return await self.prepare_runtime(active)
 

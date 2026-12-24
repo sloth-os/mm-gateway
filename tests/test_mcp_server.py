@@ -248,6 +248,13 @@ async def test_unknown_token_is_rejected():
     assert "Unknown API key" in str(exc.value)
 
 
+async def test_expired_mcp_token_is_rejected_even_with_an_open_key():
+    app = _make_app(_backends(), [KeyConfig(id="past", key="expired-token", expires_at="2001-01-01T00:00:00Z"),
+                                  KeyConfig(id="open", key="")])
+    with pytest.raises(MCPError, match="expired"):
+        await _call(app, "expired-token", "get_usage")
+
+
 async def test_open_key_admits_any_caller(mcp_app):
     # No token at all, yet the call succeeds because the open key matches.
     is_error, text = await _call(mcp_app, None, "list_models")
@@ -384,6 +391,21 @@ async def test_get_usage_tool_reports_the_calling_key(mcp_app):
     assert body["object"] == "usage"
     assert body["currency"] == "USD"
     assert body["key"]["spent_usd"] == 0.0
+
+
+async def test_mcp_and_rest_use_one_request_allowance():
+    app = _make_app(_backends(), [KeyConfig(id="alice", key="alice-token", total_request_limit=1)])
+    async with _client(app, "alice-token") as session:
+        args = {"input": _text("shared quota"), "idempotency_key": "first"}
+        for _ in range(2):
+            assert not (await session.call_tool("create_image", args)).is_error
+        usage = await session.call_tool("get_usage", {})
+        assert json.loads(usage.content[0].text)["requests"]["remaining"] == 0
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            limited = await client.post("/v1/music", headers={"Authorization": "Bearer alice-token"},
+                                        json={"input": _text("second")})
+            assert limited.status_code == 429
+            assert limited.json()["code"] == "request_limit_exceeded"
 
 
 async def test_get_video_polls_to_succeeded(mcp_app):

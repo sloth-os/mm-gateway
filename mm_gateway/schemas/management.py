@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from mm_gateway.config import parse_key_expiry
 from mm_gateway.schemas.api import UsageResponse
 
 REDACTED = "[redacted]"
@@ -92,7 +93,17 @@ class ManagedKey(ManagementModel):
     default_audio_backend: str | None = None
     default_transcription_backend: str | None = None
     budget: ManagedBudget | None = None
+    total_cost_limit_usd: float | None = Field(
+        default=None, ge=0, strict=True, description="Lifetime generation spend cap, including reservations.")
+    total_request_limit: int | None = Field(
+        default=None, ge=0, strict=True, description="Lifetime number of generation and proxy requests.")
+    rate_limit_rpm: int | None = Field(
+        default=None, gt=0, strict=True, description="Maximum requests in a rolling 60-second window.")
+    expires_at: AwareDatetime | None = Field(
+        default=None, description="Reject new requests at or after this timestamp. Include Z or a UTC offset.")
     extra: dict[str, Any] = Field(default_factory=dict)
+
+    _validate_expiry = field_validator("expires_at", mode="before")(parse_key_expiry)
 
 
 class ProxyAccount(ManagementModel):
@@ -193,6 +204,7 @@ class ManagementStatus(ManagementModel):
     revision: str
     persistent: bool
     metrics_enabled: bool
+    usage_persistent: bool
     backend_types: list[str]
     backends: list[BackendRuntime]
     proxies: list[ProxyRuntime]
@@ -229,12 +241,30 @@ class SelectionHealth(ManagementModel):
     attempts: int
 
 
+class ResourceMetrics(ManagementModel):
+    """One process lifetime aggregate. A parent identifies the account owner or model modality."""
+
+    kind: Literal["key", "backend", "account", "model", "alias", "modality", "profile",
+                  "proxy", "proxy_account", "plugin", "route"]
+    name: str
+    parent: str | None
+    requests: int
+    in_flight: int
+    succeeded: int
+    failed: int
+    rejected: int
+    mean_duration_s: float | None
+    spent_usd: float
+    last_seen: float | None
+
+
 class ManagementMetrics(ManagementModel):
     collected_at: str
     enabled: bool
     counters: list[CounterSample]
     histograms: list[HistogramSample]
     selection: list[SelectionHealth]
+    resources: list[ResourceMetrics]
 
 
 class ManagedTask(ManagementModel):
@@ -246,6 +276,12 @@ class ManagedTask(ManagementModel):
     status: TaskStatus
     created_at: int
     completed_at: int | None = None
+    account: str | None = None
+    attempts: int | None = None
+    fallback: bool = False
+    duration_s: float | None = None
+    estimated_cost_usd: float | None = None
+    cost_usd: float | None = None
 
 
 class ManagementTaskList(ManagementModel):

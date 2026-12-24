@@ -21,6 +21,7 @@ retirement → 422; a pinned retired model → 410).
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -496,8 +497,10 @@ async def execute_plan(
     rejection: BudgetRejection | None = None
     attempts = 0
     for index, cand in enumerate(plan.candidates):
+        # Reserve cost for every attempt, charge request quota just once.
         hold = ledger.hold(key, scope=policy.budget_scope, client_limit=policy.budget_limit_usd,
-                           model=cand.model, modality=plan.modality, amount=cand.estimate, rates=cand.rates)
+                           model=cand.model, modality=plan.modality, amount=cand.estimate, rates=cand.rates,
+                           count_request=attempts == 0)
         if isinstance(hold, BudgetRejection):
             # The budget filled up since planning (concurrent creates): try a cheaper candidate.
             rejection = hold
@@ -514,6 +517,9 @@ async def execute_plan(
 
         try:
             task = await attempt(cand, accept)
+        except asyncio.CancelledError:
+            ledger.release(hold)
+            raise
         except Exception as exc:  # noqa: BLE001
             ledger.release(hold)
             latency = time.monotonic() - start
@@ -558,7 +564,7 @@ async def execute_plan(
         if policy.budget_scope:
             info["budget"] = ledger.scope_state(key, policy.budget_scope, policy.budget_limit_usd)
         elif ledger.key_limit(key) is not None:
-            info["budget"] = {k: v for k, v in ledger.usage(key)["key"].items()}
+            info["budget"] = ledger.key_state(key)
         return task, info
     if last_exc is not None:
         raise last_exc
@@ -569,7 +575,7 @@ async def execute_plan(
     raise _no_candidate_error(plan, key)
 
 
-def settlement(ledger: CostLedger, modality: str, backend: str) -> Callable[[Any], None]:
+def settlement(ledger: CostLedger, modality: str, backend: str) -> Callable[[Any], float | None]:
     """Stage 9: the monitor's terminal callback that settles a task's reservation.
 
     The cost is the provider's when it reports one, else what the task reports it made at the rates chosen when it
@@ -577,17 +583,15 @@ def settlement(ledger: CostLedger, modality: str, backend: str) -> Callable[[Any
     else the estimate.
     """
 
-    def on_terminal(task: Any) -> None:
+    def on_terminal(task: Any) -> float | None:
         usage = getattr(task, "usage", None)
         provider_cost = getattr(usage, "cost", None) if usage is not None else None
         if task.status != "succeeded":
-            ledger.settle(modality=modality, backend=backend, task_id=task.task_id,
-                          cost=None, source="none")
-            return
+            return ledger.settle(modality=modality, backend=backend, task_id=task.task_id,
+                                 cost=None, source="none")
         if provider_cost is not None:
-            ledger.settle(modality=modality, backend=backend, task_id=task.task_id,
-                          cost=float(provider_cost), source="provider")
-            return
+            return ledger.settle(modality=modality, backend=backend, task_id=task.task_id,
+                                 cost=float(provider_cost), source="provider")
         input_seconds = getattr(usage, "input_video_duration", None)
         if input_seconds is None:
             # A transcription's recording.
@@ -595,15 +599,15 @@ def settlement(ledger: CostLedger, modality: str, backend: str) -> Callable[[Any
         made = cost_from_usage(ledger.rates(modality=modality, backend=backend, task_id=task.task_id),
                                getattr(usage, "video_duration", None), input_seconds)
         if made is not None:
-            ledger.settle(modality=modality, backend=backend, task_id=task.task_id, cost=made, source="usage")
-            return
+            return ledger.settle(modality=modality, backend=backend, task_id=task.task_id, cost=made, source="usage")
         reservation = ledger.reservation(modality=modality, backend=backend, task_id=task.task_id)
         if reservation is None:
             return
         amount, priced = reservation
         # An unpriced model's task is counted, but its unknown cost is not invented.
-        ledger.settle(modality=modality, backend=backend, task_id=task.task_id,
-                      cost=amount if priced else 0.0, source="estimate" if priced else "unpriced")
+        cost = ledger.settle(modality=modality, backend=backend, task_id=task.task_id,
+                             cost=amount if priced else 0.0, source="estimate" if priced else "unpriced")
+        return cost if priced else None
 
     return on_terminal
 
@@ -645,7 +649,7 @@ def estimate_route(
     if policy.budget_scope:
         budget = ledger.scope_state(key, policy.budget_scope, policy.budget_limit_usd)
     elif ledger.key_limit(key) is not None:
-        budget = ledger.usage(key)["key"]
+        budget = ledger.key_state(key)
     return {
         "object": "estimate",
         "modality": modality,

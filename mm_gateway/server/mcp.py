@@ -629,7 +629,7 @@ def _build_mcp_server(app: FastAPI) -> MCPServer:
     @mcp.tool()
     @_tool
     async def get_usage(ctx: Context, scope: str | None = None) -> str:
-        """Spend, reservations and budgets of the calling key for the current period (optionally one scope)."""
+        """Current and total spend, reservations and request quotas of the calling key (optionally one scope)."""
         key = _key(ctx)
         usage = app.state.ledger.usage(key, scope)
         return UsageResponse.model_validate(usage).model_dump_json(exclude_none=True)

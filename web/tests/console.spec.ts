@@ -131,6 +131,19 @@ test("shows real gateway metrics, tasks, usage and Prometheus through the SDK", 
     page.locator(".task-id", { hasText: task.id.slice(0, 20) }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Metrics", exact: true }).click();
+  const activity = page.getByRole("region", { name: "Resource activity" });
+  await expect(activity).toContainText("browser");
+  await activity.getByLabel("Resource type").selectOption("model");
+  await activity.getByLabel("Search activity").fill("fake-image-1");
+  const model = activity.getByRole("row").filter({ hasText: "fake-image-1" });
+  await expect(model).toContainText("100%");
+  await expect(model).toContainText("$0.25");
+  await activity.getByLabel("Resource type").selectOption("account");
+  await expect(activity).toContainText("test-provider");
+  await expect(activity).toContainText("default");
+  await activity.getByLabel("Failures or rejections").check();
+  await expect(activity).toContainText("No matching backend accounts");
+  await activity.getByLabel("Failures or rejections").uncheck();
   await expect(
     page.getByText("gateway_requests_total", { exact: true }).first(),
   ).toBeVisible();
@@ -203,9 +216,17 @@ test("manages a budgeted API key without revealing its token", async ({
   await page.getByRole("button", { name: "API keys", exact: true }).click();
   await page.getByRole("button", { name: "Add API key" }).click();
   await page.getByLabel("Key ID", { exact: true }).fill("browser-key");
+  await page.getByRole("button", { name: "Generate token" }).click();
+  await expect(page.getByLabel("API token", { exact: true })).toHaveValue(
+    /^mm_[a-f0-9]{64}$/,
+  );
+  await expect(page.getByRole("button", { name: "Copy token" })).toBeVisible();
   await page
     .getByLabel("API token", { exact: true })
     .fill("browser-client-secret");
+  await page.getByLabel("Total cost limit (USD)").fill("3.5");
+  await page.getByLabel("Total request limit").fill("8");
+  await page.getByLabel("Rate limit (requests/min)").fill("1");
   await page
     .getByLabel("Budget (JSON)", { exact: true })
     .fill('{"period":"day","limit_usd":12}');
@@ -214,6 +235,8 @@ test("manages a budgeted API key without revealing its token", async ({
     has: page.getByRole("heading", { name: "browser-key", exact: true }),
   });
   await expect(card).toContainText("$12.00 / day");
+  await expect(card).toContainText("$0.00 / $3.50");
+  await expect(card).toContainText("0 / 8");
   expect(await page.locator("body").innerText()).not.toContain(
     "browser-client-secret",
   );
@@ -221,6 +244,39 @@ test("manages a budgeted API key without revealing its token", async ({
     headers: { Authorization: "Bearer browser-client-secret" },
   });
   expect((await usage.json()).key.limit_usd).toBe(12);
+  const options = {
+    headers: { Authorization: "Bearer browser-client-secret" },
+    data: { input: [{ type: "text", text: "quota check" }] },
+  };
+  expect((await request.post("v1/images", options)).status()).toBe(202);
+  const limited = await request.post("v1/images", options);
+  expect(limited.status()).toBe(429);
+  expect((await limited.json()).code).toBe("rate_limit_exceeded");
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(card).toContainText("1 / 8");
+  await expect(card).toContainText("Rate limited");
+  await card
+    .getByRole("button", { name: "View activity for browser-key" })
+    .click();
+  const activity = page.getByRole("region", { name: "Resource activity" });
+  await expect(activity.getByLabel("Search activity")).toHaveValue(
+    "browser-key",
+  );
+  await expect(activity.locator(".problem-count")).toHaveText("1");
+  await page.getByRole("button", { name: "Usage", exact: true }).click();
+  const panel = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "browser-key" }) });
+  await expect(panel).toContainText("7 remaining");
+  await expect(panel).toContainText("$0.25 / $3.50");
+  await page.getByRole("button", { name: "API keys", exact: true }).click();
+  await card.getByRole("button", { name: "Configure" }).click();
+  await expect(page.getByLabel("Total request limit")).toHaveValue("8");
+  await expect(page.getByLabel("API token", { exact: true })).toHaveValue("");
+  await page.getByLabel("Rate limit (requests/min)").fill("");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(card).toContainText("1 / Unlimited");
+  await expect(card).not.toContainText("Rate limited");
   await card
     .getByRole("button", { name: "Delete browser-key", exact: true })
     .click();
@@ -235,6 +291,75 @@ test("manages a budgeted API key without revealing its token", async ({
       })
     ).status(),
   ).toBe(401);
+});
+
+test.describe("API key expiry", () => {
+  test.use({ timezoneId: "America/New_York" });
+
+  test("creates, expires and renews a key in local time", async ({
+    page,
+    request,
+  }) => {
+    await connect(page);
+    const keys = page.getByRole("button", { name: "API keys", exact: true });
+    await keys.click();
+    await page.getByRole("button", { name: "Add API key" }).click();
+    await page.getByLabel("Key ID", { exact: true }).fill("temporary");
+    await page.getByLabel("API token", { exact: true }).fill("temporary-token");
+    const expiry = page.getByLabel("Expiry time", { exact: true });
+    const save = page.getByRole("button", { name: "Save changes" });
+    await expect(expiry).toHaveValue("");
+    await expect(page.getByText(/America\/New_York/)).toBeVisible();
+    await expiry.fill("2027-03-14T02:30");
+    await save.click();
+    await expect(expiry).toHaveJSProperty(
+      "validationMessage",
+      "Choose a valid local date and time.",
+    );
+    await expiry.fill("2099-07-08T13:42:15");
+    await save.click();
+    const card = page
+      .locator(".resource-card")
+      .filter({ hasText: "temporary" });
+    const edit = card.getByRole("button", { name: "Configure" });
+    await expect(card.locator(".badge")).toHaveText("active");
+    await expect(card.locator("time")).toHaveAttribute(
+      "datetime",
+      "2099-07-08T17:42:15Z",
+    );
+    const headers = { Authorization: "Bearer temporary-token" };
+    const usage = () => request.get("v1/usage", { headers });
+    expect((await (await usage()).json()).expires_at).toBe(
+      "2099-07-08T17:42:15Z",
+    );
+    await edit.click();
+    await expect(expiry).toHaveValue("2099-07-08T13:42:15");
+    await expiry.fill("2001-01-01T08:30");
+    await expect(page.getByText(/This time has passed/)).toBeVisible();
+    await save.click();
+    await expect(card.locator(".badge")).toHaveText("expired");
+    const denied = await usage();
+    expect(denied.status()).toBe(401);
+    expect((await denied.json()).code).toBe("api_key_expired");
+    await page.getByRole("button", { name: "Usage", exact: true }).click();
+    const panel = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "temporary" }) });
+    await expect(panel.locator(".badge")).toHaveText("expired");
+    await keys.click();
+    await edit.click();
+    await page.getByRole("button", { name: "Clear expiry" }).click();
+    await expect(expiry).toHaveValue("");
+    await save.click();
+    await expect(card.locator(".badge")).toHaveText("active");
+    await expect(card.locator("time")).toHaveCount(0);
+    expect((await usage()).status()).toBe(200);
+    await card.getByRole("button", { name: "Delete temporary" }).click();
+    await page
+      .getByRole("button", { name: "Delete resource", exact: true })
+      .click();
+    await expect(card).toHaveCount(0);
+  });
 });
 
 test("manages proxy pools and applies routing policy", async ({
@@ -507,5 +632,23 @@ test("renders a usable dashboard on desktop and mobile", async ({ page }) => {
   await page.getByRole("button", { name: "API keys", exact: true }).click();
   await page.getByRole("button", { name: "Add API key" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByLabel("Total request limit")).toBeVisible();
+  expect(
+    await page
+      .locator(".editor-body")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
   await page.getByRole("button", { name: "Close editor" }).click();
+  await page.getByRole("button", { name: "Metrics", exact: true }).click();
+  await expect(page.getByLabel("Resource type")).toBeVisible();
+  expect(
+    await page
+      .locator(".activity-panel .table-wrap")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
 });

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+from functools import cached_property
 from typing import Any
 
 from mm_gateway.config import BackendConfig, KeyConfig, ProxyConfig, Settings
@@ -35,6 +36,7 @@ from mm_gateway.core.exceptions import (
 )
 from mm_gateway.models.catalog import Catalog, parse_overrides
 from mm_gateway.observability.logging import get_logger
+from mm_gateway.observability.resources import ResourceActivity
 from mm_gateway.observability.selection import STORE as SELECTION_STORE
 import mm_gateway.router as router
 
@@ -152,6 +154,10 @@ class Registry:
         self._catalog = Catalog(parse_overrides(settings.catalog_models))
         self._build()
         self._build_aliases()
+
+    @cached_property
+    def activity(self) -> ResourceActivity:
+        return ResourceActivity(self.settings.enable_metrics)
 
     @property
     def catalog(self) -> Catalog:

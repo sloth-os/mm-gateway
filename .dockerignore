@@ -18,6 +18,7 @@ mm-gateway.yml
 .env
 .envrc
 **/.mm-gateway.key
+**/*usage.sqlite3*
 
 # Dev-only trees.
 tests/

@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from mm_gateway.core.base import Provider
 from mm_gateway.observability.logging import get_logger
+from mm_gateway.observability.resources import ResourceActivity
 from mm_gateway.schemas.plugins import (
     GitHubPluginInstall,
     PluginManifest,
@@ -159,6 +160,7 @@ class LoadedPlugin:
     closed: bool = False
     calls: int = 0
     failures: int = 0
+    activity: ResourceActivity | None = None
     resources: list[Any] = field(default_factory=list)
 
     def matches(self, path: str, method: str) -> bool:

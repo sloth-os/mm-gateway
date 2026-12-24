@@ -149,6 +149,13 @@ class UnauthorizedError(GatewayError):
     code = "unauthorized"
 
 
+class ExpiredKeyError(UnauthorizedError):
+    code = "api_key_expired"
+
+    def __init__(self):
+        super().__init__("The API key has expired.")
+
+
 class ForbiddenError(GatewayError):
     """The authenticated key is not allowed to use the requested backend/model."""
 
@@ -159,3 +166,20 @@ class ForbiddenError(GatewayError):
 class ConflictError(GatewayError):
     status_code = 409
     code = "conflict"
+
+
+class RequestLimitError(GatewayError):
+    """The key has exhausted its request allowance or its current rate window."""
+
+    status_code = 429
+
+    def __init__(self, limit: int, used: int, *, retry_after: int | None = None):
+        details = {"limit": limit, "used": used, "remaining": 0}
+        self.retry_after = retry_after
+        if retry_after is None:
+            super().__init__("The API key has reached its total request limit.",
+                             code="request_limit_exceeded", details=details)
+        else:
+            super().__init__("The API key has reached its requests per minute limit.",
+                             code="rate_limit_exceeded",
+                             details={**details, "retry_after_seconds": retry_after})

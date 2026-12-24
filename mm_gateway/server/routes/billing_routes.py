@@ -118,11 +118,11 @@ async def estimate_music(
     "/v1/usage",
     name="get_usage",
     operation_id="getUsage",
-    summary="Spend and budgets of the authenticated key",
+    summary="Spend and request quotas of the authenticated key",
     tags=["usage"],
     response_model=UsageResponse,
     response_model_exclude_none=True,
-    responses={200: {"description": "Spend, reservations and budgets for the current period."}},
+    responses={200: {"description": "Current and lifetime spend, reservations and request limits."}},
 )
 async def get_usage(
     request: Request,

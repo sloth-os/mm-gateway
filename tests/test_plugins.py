@@ -206,6 +206,10 @@ def create_plugin(config):
         response = client.get("/v1/echo", headers=USER)
         assert response.json()["key_id"] == "user"
         assert response.headers["x-plugin-key"] == "user"
+        metrics = client.get("/v1/management/metrics", headers=ADMIN).json()
+        rows = {(row["kind"], row["name"]): row for row in metrics["resources"]}
+        assert rows["plugin", "transform"]["succeeded"] == 2
+        assert rows["route", "/v1/echo"]["succeeded"] == 1
         for path in (ROOT, "/v1/management/status", "/health", "/metrics"):
             response = client.get(path, headers=ADMIN)
             assert response.status_code == 200

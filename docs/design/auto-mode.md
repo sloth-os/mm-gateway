@@ -299,21 +299,31 @@ Every task's `usage` carries its cost once known:
 
 ## Budgets and the ledger
 
-Two kinds of caps protect spend; both are checked in stage 6 for every candidate.
+Stage 6 checks all applicable spending caps for every candidate.
 
 | Budget | Set by | Period | Applies to |
 |---|---|---|---|
 | **Key budget** | operator: `keys[].budget: {limit_usd, period}` | `day`, `month` (calendar, UTC) or `total` | every task created with the key |
+| **Total cost** | `keys[].total_cost_limit_usd` | lifetime of the ledger | every task created with the key, including reservations from earlier periods |
 | **Scope budget** | client: `routing.budget {scope, limit_usd}`; operator caps: `keys[].budget.scopes_limit_usd` | `total` (lifetime of the gateway's ledger) | tasks that name the scope |
 
 Admission is `spent + reserved + estimate ≤ limit` for every applicable cap. An **unpriced** candidate is
 not admissible while any cap applies (`budget.allow_unpriced: true` in configuration opts out), because
 an unknown cost cannot be proven to fit.
 
-The **ledger** reserves a task's estimate when the provider accepts it, and settles when the background
-monitor sees the task finish: a succeeded task moves its actual cost (provider-reported, else what a video
-reports it made and read at the rates kept with its reservation, else the estimate) to `spent`; a failed, cancelled or expired task releases the reservation without cost. Reservation makes
-concurrent creates safe: ten parallel requests cannot each see the same remaining budget.
+The **ledger** checks the caps again and holds the estimate before each upstream
+attempt. The first hold also checks and consumes one slot against the key's
+`total_request_limit` and rolling 60-second `rate_limit_rpm` under the same lock.
+Concurrent creates cannot spend the same allowance. A failed attempt releases
+the hold. Further attempts reuse the same request slot.
+
+On acceptance the hold becomes a reservation, attributed to the UTC date of
+admission. The background monitor settles a successful task at the provider's
+charge, the cost calculated from reported usage, or the estimate, in that order.
+The final charge can exceed the estimate. A failed, cancelled or expired task
+releases its reservation without cost. The admitted request still counts.
+See [API key limits](../management.md#api-key-limits) for proxy requests and
+persistence settings.
 
 `GET /v1/usage` reports the authenticated key's spend:
 
@@ -323,13 +333,16 @@ concurrent creates safe: ten parallel requests cannot each see the same remainin
   "currency": "USD",
   "period": {"kind": "month", "start": "2026-10-01T00:00:00Z", "end": "2026-11-01T00:00:00Z"},
   "key": {"spent_usd": 212.4, "reserved_usd": 3.2, "limit_usd": 500, "remaining_usd": 284.4, "tasks": 311},
+  "total": {"spent_usd": 412.4, "reserved_usd": 3.2, "limit_usd": 1500, "remaining_usd": 1084.4, "tasks": 600},
+  "requests": {"used": 625, "limit": 10000, "remaining": 9375, "last_minute": 4, "rate_limit_rpm": 60, "rate_remaining": 56},
   "scopes": [{"scope": "rideo:prj_123", "spent_usd": 12.4, "reserved_usd": 0.8, "limit_usd": 50, "remaining_usd": 36.8, "tasks": 19}],
   "models": [{"model": "veo-3.1-generate-preview", "modality": "video", "spent_usd": 160.0, "tasks": 50}]
 }
 ```
 
-`?scope=` narrows `scopes` to one scope. The ledger is process-local like the bundled task store; a
-multi-instance deployment injects a shared implementation with `create_app(..., ledger=...)`.
+`?scope=` narrows `scopes` to one scope. The bundled ledger can persist settled
+spend and request totals for a single worker. A multi-instance deployment needs
+a shared implementation injected with `create_app(..., ledger=...)`.
 
 ## Configuration
 
@@ -356,6 +369,9 @@ keys:
   - id: application
     key: ${GATEWAY_API_KEY}
     allow_tags: [production]
+    total_cost_limit_usd: 1500
+    total_request_limit: 10000
+    rate_limit_rpm: 60
     budget: {limit_usd: 500, period: month, scopes_limit_usd: 100}
 ```
 
@@ -376,6 +392,9 @@ Request members override the profile member by member.
 | `402` | `budget_exceeded` | every candidate that fits would exceed the key or scope budget; the problem carries `budget` (scope, limit, spent, reserved) and the cheapest `estimated_cost` |
 | `422` | `cost_limit_exceeded` | every candidate that fits costs more than `max_cost_usd`, or is unpriced |
 | `422` | `validation_error` | nothing fits the request's limits (unchanged) |
+| `429` | `request_limit_exceeded` | no requests remain on the key |
+| `429` | `rate_limit_exceeded` | the rolling minute is full. HTTP `Retry-After` and `retry_after_seconds` give the wait until the next slot |
+| `503` | `usage_store_error` | the configured usage database could not record an admission or a previous charge |
 
 ## Observability
 
@@ -385,8 +404,13 @@ Request members override the profile member by member.
 | `gateway_routing_excluded_total` | `modality`, `reason` (`limits`, `retired`, `max_cost`, `unpriced`, `budget`) | candidates filtered out per request |
 | `gateway_routing_fallbacks_total` | `modality`, `reason` | tasks served by a candidate other than the first choice |
 | `gateway_cost_usd_total` | `key`, `modality`, `model`, `source` | settled spend |
-| `gateway_budget_rejections_total` | `key`, `budget` (`key`/`scope`) | creates refused for budget |
-| `gateway_budget_spent_usd`, `gateway_budget_limit_usd` | `key` | key budget state for the current period |
+| `gateway_budget_rejections_total` | `key`, `budget` (`key`/`total`/`scope`) | creates refused for budget |
+| `gateway_budget_spent_usd`, `gateway_budget_reserved_usd`, `gateway_budget_limit_usd` | `key` | key budget state for the current period |
+| `gateway_key_total_spent_usd`, `gateway_key_total_reserved_usd`, `gateway_key_total_cost_limit_usd` | `key` | lifetime spend, reservations and effective cost cap |
+| `gateway_key_requests_total`, `gateway_key_request_limit` | `key` | admitted requests and total allowance |
+| `gateway_key_requests_last_minute`, `gateway_key_rate_limit_rpm` | `key` | admissions in the rolling minute and configured rate |
+| `gateway_request_rejections_total` | `key`, `reason` (`total`/`rate`) | requests refused by a request limit |
+| `gateway_usage_store_errors_total` | `operation` (`admit`/`settle`) | failed writes to the usage database |
 
 Each routed create logs `auto_route_plan` (mode, optimize, candidate count, exclusions by reason, first
 choice and its estimate), each attempt `auto_route_attempt_ok` / `auto_route_attempt_failed`, and each

@@ -1042,15 +1042,33 @@ class ModelSpend(BaseModel):
     tasks: int = 0
 
 
+class RequestUsage(BaseModel):
+    """Admitted creates and proxy requests, counted once across upstream retries."""
+
+    model_config = _RESPONSE
+
+    used: int
+    limit: int | None = None
+    remaining: int | None = None
+    last_minute: int
+    rate_limit_rpm: int | None = None
+    rate_remaining: int | None = None
+    retry_after_seconds: int | None = None
+
+
 class UsageResponse(BaseModel):
-    """Spend, reservations and budgets of the authenticated key."""
+    """Period and lifetime spend, reservations and request quotas of the authenticated key."""
 
     model_config = _RESPONSE
 
     object: Literal["usage"] = "usage"
     currency: Literal["USD"] = "USD"
     period: UsagePeriod
+    expires_at: datetime | None = Field(default=None, description="The key's expiry time in UTC, when configured.")
+    expired: bool = False
     key: BudgetState
+    total: BudgetState
+    requests: RequestUsage
     scopes: list[BudgetState] = Field(default_factory=list)
     models: list[ModelSpend] = Field(default_factory=list)
 

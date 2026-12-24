@@ -21,6 +21,7 @@ settings = Settings(
     management_api_key="management-test",
     keys=[KeyConfig(id="browser", key="browser-generation")],
     backends=[BackendConfig(name="test-provider", type="fake", api_key="test-provider-credential", tags=["test"])],
+    catalog_models={"fake-image-1": {"price": {"per_image": 0.25}}},
     poll_interval=0.01,
     log_level="WARNING",
 )

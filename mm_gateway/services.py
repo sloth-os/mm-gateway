@@ -38,6 +38,7 @@ from mm_gateway.core.exceptions import GatewayError, TaskNotFoundError, Validati
 from mm_gateway.best_effort import Adjustment, adapt_request
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.observability.metrics import timed
+from mm_gateway.observability.resources import Observation
 from mm_gateway.registry import Registry
 from mm_gateway.schemas.image import UnifiedImageRequest, UnifiedImageTask
 from mm_gateway.schemas.music import UnifiedMusicRequest, UnifiedMusicTask
@@ -67,6 +68,7 @@ class _GenerationService(Generic[TaskT]):
     """Plan → attempt → monitor → settle, shared by generation and cloning."""
 
     modality: str = ""
+    task_modality: str = ""
     provider_type: type = object
 
     def __init__(self, registry: Registry, *, max_sync_wait: float, poll_interval: float,
@@ -77,7 +79,8 @@ class _GenerationService(Generic[TaskT]):
         self.sync_default = sync_default
         # One ledger per gateway: create_app shares it across the modalities.
         self.ledger = ledger if ledger is not None else CostLedger()
-        self._supervisor = AsyncTaskSupervisor[TaskT](self.modality, poll_interval=poll_interval)
+        self.task_modality = self.task_modality or self.modality
+        self._supervisor = AsyncTaskSupervisor[TaskT](self.task_modality, poll_interval=poll_interval)
         self._plugin_pins = {}
 
     # -- modality hooks ------------------------------------------------------ #
@@ -95,10 +98,20 @@ class _GenerationService(Generic[TaskT]):
 
     async def create(self, request: Any, **kwargs: Any) -> TaskT:
         plugins = getattr(self.registry, "plugins", None)
-        if plugins is None:
-            return await self._create_routed(request, **kwargs)
-        async with plugins.lease_extensions():
-            return await self._create_routed(request, **kwargs)
+        key = kwargs.get("key")
+        resources = [("modality", self.task_modality, "")]
+        if key is not None:
+            resources.append(("key", key.id, ""))
+        profile = getattr(kwargs.get("routing"), "profile", None) or kwargs.get("tag")
+        if profile in self.registry.settings.routing_profiles:
+            resources.append(("profile", profile, ""))
+        if request.model in self.registry._aliases:
+            resources.append(("alias", request.model, ""))
+        with self.registry.activity.start(*resources) as observation:
+            if plugins is None:
+                return await self._create_routed(request, observation, **kwargs)
+            async with plugins.lease_extensions():
+                return await self._create_routed(request, observation, **kwargs)
 
     @asynccontextmanager
     async def _backend_scope(self, provider):
@@ -127,6 +140,7 @@ class _GenerationService(Generic[TaskT]):
     async def _create_routed(
         self,
         request: Any,
+        observation: Observation,
         *,
         wait: bool | None = None,
         key: KeyConfig | None = None,
@@ -152,6 +166,19 @@ class _GenerationService(Generic[TaskT]):
         adjustments: list[Adjustment] = []
 
         async def attempt(cand: Candidate, accept) -> TaskT:
+            # Dynamic provider IDs need not be in the configured catalogue.
+            # Keep arbitrary caller-supplied names out of dashboard dimensions.
+            known = self.registry._modality_models(cand.provider, self.modality)
+            model = cand.model if cand.model in known or cand.model in self.registry.settings.catalog_models else "(other)"
+            with self.registry.activity.start(
+                ("backend", cand.backend, ""),
+                ("account", cand.account_id, cand.backend),
+                ("model", model, self.modality),
+            ) as upstream:
+                observation.admitted = upstream.admitted = True
+                return await submit(cand, accept, upstream)
+
+        async def submit(cand: Candidate, accept, upstream: Observation) -> TaskT:
             prov = cand.provider
             if not isinstance(prov, self.provider_type):
                 raise GatewayError(
@@ -162,7 +189,7 @@ class _GenerationService(Generic[TaskT]):
             routed, adjustments[:] = self._best_effort(routed, cand, prov)
             async with self._backend_scope(prov):
                 try:
-                    with timed(cand.backend, self.modality):
+                    with timed(cand.backend, self.task_modality):
                         task = await self._create_task(prov, routed, sync=want_sync)
                 except GatewayError:
                     raise
@@ -177,7 +204,7 @@ class _GenerationService(Generic[TaskT]):
             # polling uses the correct credential.
             if want_sync:
                 task = await self._await_or_timeout(prov, task)
-            self._start_monitor(prov, cand.backend, task)
+            self._start_monitor(prov, cand, task, observation, upstream)
             return task
 
         task, info = await execute_plan(plan, attempt, ledger=self.ledger, key=key)
@@ -204,7 +231,7 @@ class _GenerationService(Generic[TaskT]):
     async def _poll(self, provider_obj: Any, task_id: str) -> TaskT:
         async with self._backend_scope(provider_obj):
             try:
-                with timed(provider_obj.name, self.modality):
+                with timed(provider_obj.name, self.task_modality):
                     task = await self._get_task(provider_obj, task_id)
             except GatewayError:
                 raise
@@ -213,7 +240,9 @@ class _GenerationService(Generic[TaskT]):
                                    code="provider_error", status_code=502) from exc
         return task
 
-    def _start_monitor(self, provider_obj: Any, backend: str, task: TaskT) -> None:
+    def _start_monitor(self, provider_obj: Any, candidate: Candidate, task: TaskT,
+                       observation: Observation, upstream: Observation) -> None:
+        backend = candidate.backend
         plugins = getattr(self.registry, "plugins", None)
         owner = getattr(provider_obj, "_gateway_plugin_owner", None)
         identity = (backend, task.task_id)
@@ -223,9 +252,13 @@ class _GenerationService(Generic[TaskT]):
         settle = settlement(self.ledger, self.modality, backend)
 
         def on_terminal(latest):
+            cost = None
             try:
-                settle(latest)
+                cost = settle(latest)
+                return cost
             finally:
+                observation.finish(latest.status == "succeeded", cost=cost)
+                upstream.finish(latest.status == "succeeded", cost=cost)
                 pinned = self._plugin_pins.pop(identity, None)
                 if pinned is not None:
                     asyncio.create_task(plugins.release(pinned))
@@ -233,6 +266,8 @@ class _GenerationService(Generic[TaskT]):
 
         self._supervisor.start(
             provider=backend,
+            account=candidate.account_id,
+            started=observation.started,
             task=task,
             poll=lambda: self._poll(provider_obj, task.task_id),
             on_terminal=on_terminal,
@@ -333,6 +368,7 @@ class VoiceService(_GenerationService[UnifiedVoiceTask]):
     """
 
     modality = "audio"
+    task_modality = "voice"
     provider_type = VoiceProvider
 
     def __init__(self, registry: Registry, *, voice_store: VoiceStore | None = None, **kwargs: Any):

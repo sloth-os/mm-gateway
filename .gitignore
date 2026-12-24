@@ -151,6 +151,7 @@ activemq-data/
 .env
 .envrc
 .mm-gateway.key
+*usage.sqlite3*
 .venv
 env/
 venv/

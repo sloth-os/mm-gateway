@@ -54,6 +54,19 @@ import {
 import { BackendModelsEditor } from "./BackendModelsEditor";
 import { ConfigurationExample } from "./ConfigurationExample";
 import { PluginStore } from "./PluginStore";
+import {
+  ActivitySummary,
+  ResourceActivity,
+  type ActivityFilter,
+} from "./Activity";
+import {
+  ExpiryField,
+  KeyLimits,
+  LimitFields,
+  TokenField,
+  quotaStatus,
+} from "./KeyLimits";
+import { duration as formatDuration, number, usd } from "./format";
 
 type Page =
   | "Overview"
@@ -104,14 +117,7 @@ const keyModalities = ["image", "video", "music", "audio", "transcription"];
 // The console is served at <gateway prefix>/admin/ (or admin/index.html).
 // Resolve the gateway at runtime so one build works behind any proxy prefix.
 const gatewayUrl = new URL("../", window.location.href).href.replace(/\/$/, "");
-const usd = (value: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 4,
-  }).format(value);
-const number = (value: number) =>
-  new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
+const defaultActivity: ActivityFilter = { kind: "key", search: "" };
 const date = (value: number) => new Date(value * 1000).toLocaleString();
 const identity = (section: Section, resource: Record<string, unknown>) =>
   String(
@@ -152,7 +158,7 @@ function Empty({ children }: { children: ReactNode }) {
 function Badge({ value }: { value: string }) {
   return (
     <span
-      className={`badge ${["active", "succeeded", "healthy"].includes(value) ? "positive" : ["failed", "rate limited", "degraded"].includes(value) ? "negative" : ""}`}
+      className={`badge ${["active", "succeeded", "healthy"].includes(value) ? "positive" : ["failed", "rate limited", "degraded", "expired"].includes(value) ? "negative" : ""}`}
     >
       <span />
       {value}
@@ -186,6 +192,7 @@ function App() {
     id: string;
   } | null>(null);
   const [search, setSearch] = useState("");
+  const [activityFilter, setActivityFilter] = useState(defaultActivity);
   const [taskFilters, setTaskFilters] = useState<TaskFilters>({
     offset: 0,
     limit: 20,
@@ -265,6 +272,7 @@ function App() {
     setToken("");
     setTaskPage(null);
     setRawMetrics(null);
+    setActivityFilter(defaultActivity);
     setEditor(null);
     setDeletion(null);
     setNotice("");
@@ -486,6 +494,19 @@ function App() {
 
   const { status, metrics, usage, tasks } = snapshot;
   const config = configuration.config;
+  const usageByKey = new Map(
+    usage.data.map((item) => [item.key_id, item.usage]),
+  );
+  const activeKeys = usage.data.filter(
+    (item) => item.enabled && !item.usage.expired,
+  );
+  const expiredKeys = usage.data.filter((item) => item.usage.expired);
+  const limited = activeKeys.filter((item) => quotaStatus(item.usage));
+  function openActivity(filter: ActivityFilter) {
+    setActivityFilter(filter);
+    setPage("Metrics");
+    window.scrollTo(0, 0);
+  }
   const calls = metrics.counters
     .filter((item) => item.name === "gateway_requests_total")
     .reduce((total, item) => total + item.value, 0);
@@ -503,11 +524,12 @@ function App() {
   const active = status.backends.filter((backend) => backend.active).length;
   const descriptions: Record<Page, string> = {
     Overview: "A clear view of your multimodal gateway.",
-    Metrics: "Live request counts, latency, and routing health.",
+    Metrics:
+      "Compare traffic, failures, response times, and spend by resource.",
     Tasks: "Track generation across every modality.",
-    Usage: "Spend, reservations, and budgets across your API keys.",
+    Usage: "Track spend, reservations, and request limits across API keys.",
     Backends: "Connect providers and manage upstream accounts.",
-    "API keys": "Control access, routing permissions, and spend limits.",
+    "API keys": "Control access and set cost, request, and rate limits.",
     Proxies: "Manage pass-through services and their account pools.",
     "Plugin Store":
       "Hot reload traffic hooks, backend authentication, providers, and routing policies.",
@@ -523,7 +545,14 @@ function App() {
               <th>Task</th>
               <th>Model</th>
               <th>Status</th>
-              {!compact && <th>Owner / backend</th>}
+              {!compact && (
+                <>
+                  <th>Owner / backend</th>
+                  <th>Attempts</th>
+                  <th>Elapsed</th>
+                  <th>Cost</th>
+                </>
+              )}
               <th>Created</th>
             </tr>
           </thead>
@@ -553,10 +582,30 @@ function App() {
                   <Badge value={task.status} />
                 </td>
                 {!compact && (
-                  <td>
-                    {task.owner_key_id}
-                    <span className="cell-secondary">{task.backend}</span>
-                  </td>
+                  <>
+                    <td>
+                      {task.owner_key_id}
+                      <span className="cell-secondary">
+                        {task.backend}
+                        {task.account && " · " + task.account}
+                      </span>
+                    </td>
+                    <td>
+                      {task.attempts ?? "—"}
+                      {task.fallback && (
+                        <span className="cell-secondary">Fallback</span>
+                      )}
+                    </td>
+                    <td>{formatDuration(task.duration_s)}</td>
+                    <td>
+                      {task.cost_usd == null ? "—" : usd(task.cost_usd)}
+                      {task.estimated_cost_usd != null && (
+                        <span className="cell-secondary">
+                          {usd(task.estimated_cost_usd)} est.
+                        </span>
+                      )}
+                    </td>
+                  </>
                 )}
                 <td className="cell-date">{date(task.created_at)}</td>
               </tr>
@@ -569,6 +618,13 @@ function App() {
     );
 
   const resourceList = (section: Section) => {
+    const kind =
+      section === "keys" ? "key" : section === "backends" ? "backend" : "proxy";
+    const activity = new Map(
+      metrics.resources
+        .filter((row) => row.kind === kind)
+        .map((row) => [row.name, row]),
+    );
     const resources = (config[section] || []) as Resource[];
     const filtered = resources.filter((resource) =>
       JSON.stringify(resource).toLowerCase().includes(search.toLowerCase()),
@@ -605,10 +661,24 @@ function App() {
             before editing.
           </div>
         )}
+        {section === "keys" &&
+          config.keys?.some(
+            (key) =>
+              key.enabled && !key.key && !usageByKey.get(key.id)?.expired,
+          ) && (
+            <div className="alert">
+              An open key allows requests without a token. Set a token on that
+              key or disable it to require authentication.
+            </div>
+          )}
         <div className="resource-grid">
           {filtered.map((resource) => {
             const item = resource as Record<string, unknown>;
             const id = identity(section, item);
+            const sample = activity.get(id);
+            const keyUsage =
+              section === "keys" ? usageByKey.get(id) : undefined;
+            const budget = section === "keys" ? (resource as Key).budget : null;
             const live =
               section === "backends"
                 ? status.backends.find((b) => b.name === id)
@@ -636,9 +706,11 @@ function App() {
                     value={
                       item.enabled === false
                         ? "disabled"
-                        : section === "keys" || live?.active
-                          ? "active"
-                          : "unconfigured"
+                        : keyUsage?.expired
+                          ? "expired"
+                          : section === "keys" || live?.active
+                            ? "active"
+                            : "unconfigured"
                     }
                   />
                 </div>
@@ -648,7 +720,9 @@ function App() {
                     ? String(item.type)
                     : section === "proxies"
                       ? String(item.base_url)
-                      : "Gateway API key"}
+                      : item.key
+                        ? "Gateway API key"
+                        : "Open key · No token required"}
                 </p>
                 <div className="tags">
                   {tags.length ? (
@@ -664,22 +738,20 @@ function App() {
                     </span>
                   )}
                 </div>
-                <div className="resource-detail">
-                  {section === "keys" ? (
-                    <>
-                      Budget{" "}
-                      <strong>
-                        {(resource as Key).budget?.limit_usd != null
-                          ? `${usd((resource as Key).budget!.limit_usd!)} / ${(resource as Key).budget!.period || "month"}`
-                          : "Unlimited"}
-                      </strong>
-                    </>
-                  ) : (
-                    <>
-                      Accounts <strong>{live?.accounts.length || 0}</strong>
-                    </>
-                  )}
-                </div>
+                {keyUsage && <KeyLimits usage={keyUsage} compact />}
+                {budget?.limit_usd != null && (
+                  <div className="resource-detail">
+                    Budget{" "}
+                    <strong>
+                      {usd(budget.limit_usd)} / {budget.period || "month"}
+                    </strong>
+                  </div>
+                )}
+                {section !== "keys" && (
+                  <div className="resource-detail">
+                    Accounts <strong>{live?.accounts.length || 0}</strong>
+                  </div>
+                )}
                 {section === "backends" && live && "models" in live && (
                   <div className="resource-detail">
                     Active models{" "}
@@ -689,6 +761,9 @@ function App() {
                       · {aliasCount} {aliasCount === 1 ? "alias" : "aliases"}
                     </span>
                   </div>
+                )}
+                {sample && (
+                  <ActivitySummary row={sample} onOpen={openActivity} />
                 )}
                 <div className="resource-actions">
                   <button onClick={() => openEditor(section, resource)}>
@@ -741,6 +816,7 @@ function App() {
                   onClick={() => {
                     setPage(name);
                     setSearch("");
+                    setActivityFilter(defaultActivity);
                   }}
                 >
                   <Icon size={18} />
@@ -859,6 +935,27 @@ function App() {
                 </div>
                 <span className="banner-chip">LIVE</span>
               </div>
+              {limited.length > 0 && (
+                <div className="alert">
+                  <span>
+                    {limited.length} API{" "}
+                    {limited.length === 1 ? "key has" : "keys have"} reached a
+                    limit
+                    {" · "}
+                    {limited
+                      .slice(0, 3)
+                      .map((item) => item.key_id)
+                      .join(", ")}
+                    {limited.length > 3 && "…"}
+                  </span>
+                  <button
+                    className="text-button"
+                    onClick={() => setPage("Usage")}
+                  >
+                    Review usage <ArrowRight size={14} />
+                  </button>
+                </div>
+              )}
               <div className="stats">
                 <Stat
                   label="Provider calls"
@@ -868,7 +965,7 @@ function App() {
                 />
                 <Stat
                   label="Average call latency"
-                  value={latency === null ? "—" : `${number(latency)}s`}
+                  value={formatDuration(latency)}
                   icon={<Clock3 size={18} />}
                   detail="Across provider operations"
                 />
@@ -882,7 +979,7 @@ function App() {
                   label="Active backends"
                   value={`${active} / ${status.backends.length}`}
                   icon={<Server size={18} />}
-                  detail={`${status.enabled_keys_count} enabled API keys`}
+                  detail={`${activeKeys.length} active API keys · ${expiredKeys.length} expired`}
                 />
               </div>
               <div className="overview-grid">
@@ -934,7 +1031,9 @@ function App() {
                     </div>
                     <button
                       className="text-button"
-                      onClick={() => setPage("Metrics")}
+                      onClick={() =>
+                        openActivity({ kind: "account", search: "" })
+                      }
                     >
                       View metrics <ArrowRight size={14} />
                     </button>
@@ -993,6 +1092,12 @@ function App() {
                   <ArrowDownToLine size={15} /> Prometheus exposition
                 </button>
               </div>
+              {metrics.enabled && (
+                <ResourceActivity
+                  resources={metrics.resources}
+                  initial={activityFilter}
+                />
+              )}
               <section className="panel">
                 <div className="panel-heading">
                   <div>
@@ -1036,11 +1141,7 @@ function App() {
                                 ? "—"
                                 : `${number(health.success_rate * 100)}%`}
                             </td>
-                            <td>
-                              {health.latency_s === null
-                                ? "—"
-                                : `${number(health.latency_s)}s`}
-                            </td>
+                            <td>{formatDuration(health.latency_s)}</td>
                             <td>{health.attempts}</td>
                             <td>
                               {health.rate_limited ? (
@@ -1114,10 +1215,10 @@ function App() {
                               <Labels labels={item.labels} />
                             </td>
                             <td>{number(item.count)}</td>
-                            <td>{number(item.mean)}s</td>
-                            <td>{number(item.min)}s</td>
-                            <td>{number(item.max)}s</td>
-                            <td>{number(item.sum)}s</td>
+                            <td>{formatDuration(item.mean)}</td>
+                            <td>{formatDuration(item.min)}</td>
+                            <td>{formatDuration(item.max)}</td>
+                            <td>{formatDuration(item.sum)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1189,6 +1290,22 @@ function App() {
                     <option key={key.id}>{key.id}</option>
                   ))}
                 </select>
+                <select
+                  aria-label="Filter backend"
+                  value={taskFilters.backend || ""}
+                  onChange={(event) =>
+                    setTaskFilters({
+                      ...taskFilters,
+                      backend: event.target.value || undefined,
+                      offset: 0,
+                    })
+                  }
+                >
+                  <option value="">All backends</option>
+                  {status.backends.map((backend) => (
+                    <option key={backend.name}>{backend.name}</option>
+                  ))}
+                </select>
               </div>
               <section className="panel">
                 {taskPage ? taskTable(taskPage) : <Empty>Loading tasks…</Empty>}
@@ -1239,6 +1356,12 @@ function App() {
           )}
           {page === "Usage" && (
             <>
+              <div className="persistence-note">
+                <Clock3 size={16} />
+                {status.usage_persistent
+                  ? "Request totals and settled spend persist across restarts. The rate window resets on restart."
+                  : "Usage resets on restart. Set USAGE_STATE_PATH to retain request totals and settled spend."}
+              </div>
               <div className="stats usage-stats">
                 <Stat
                   label="Current period spend"
@@ -1276,11 +1399,27 @@ function App() {
                       <div>
                         <h2>{item.key_id}</h2>
                         <span>
-                          {item.usage.period.kind} budget period · USD
+                          {
+                            {
+                              day: "Daily",
+                              month: "Monthly",
+                              total: "Lifetime",
+                            }[item.usage.period.kind]
+                          }{" "}
+                          budget · USD
                         </span>
                       </div>
-                      <Badge value={item.enabled ? "active" : "disabled"} />
+                      <Badge
+                        value={
+                          !item.enabled
+                            ? "disabled"
+                            : item.usage.expired
+                              ? "expired"
+                              : "active"
+                        }
+                      />
                     </div>
+                    <KeyLimits usage={item.usage} />
                     <div className="budget-row">
                       <div>
                         <span>Spent</span>
@@ -1799,7 +1938,16 @@ function ResourceEditor({
                 {editor.section === "keys" && (
                   <>
                     {field("id", "Key ID", false, true)}
-                    {field("key", "API token", true)}
+                    <TokenField
+                      value={String(draft.key ?? "")}
+                      preserve={editor.draft.key === "[redacted]"}
+                      onChange={(token) => set("key", token)}
+                    />
+                    <ExpiryField
+                      value={(draft as Key).expires_at}
+                      onChange={(value) => set("expires_at", value)}
+                    />
+                    <LimitFields draft={draft as Key} onChange={set} />
                     {tags("allow_tags", "Allowed tags")}
                     {tags("allow_backends", "Allowed backend names")}
                     {tags(
@@ -1812,13 +1960,8 @@ function ResourceEditor({
                     </p>
                     {jsonField("budget", "Budget (JSON)")}
                     <p className="field-hint">
-                      Example:{" "}
-                      {JSON.stringify({
-                        limit_usd: 50,
-                        period: "month",
-                        scopes_limit_usd: 10,
-                      })}
-                      . Use null for no budget.
+                      Optional daily, monthly, or per-scope budget. Use null for
+                      none. Any budget applies alongside the limits above.
                     </p>
                     <details>
                       <summary>Routing defaults & additional options</summary>
@@ -1963,6 +2106,10 @@ function ResourceExample({
           allow_backends: ["media-fallback"],
           deny_tags: ["media-staging"],
           default_image_backend: "media-production",
+          total_cost_limit_usd: 300,
+          total_request_limit: 10000,
+          rate_limit_rpm: 30,
+          expires_at: "2030-12-31T23:59:59Z",
           budget: { limit_usd: 50, period: "month", scopes_limit_usd: 10 },
         }}
       >
@@ -1974,10 +2121,10 @@ function ResourceExample({
           <code>media-staging</code> is excluded even if tagged production.
         </p>
         <p>
-          The budget permits $50 per month across the key, with $10 for each
-          request budget scope. Use <code>null</code> for no budget. Default
-          image backend is a preference among permitted backends; it does not
-          grant access. Disabling the key revokes its token immediately.
+          The key permits 10,000 requests in total and 30 per minute. Generation
+          may cost up to $300 in total, $50 per month, and $10 per budget scope.
+          The default image backend is a preference among permitted backends.
+          Disabling the key revokes its token immediately.
         </p>
       </ConfigurationExample>
     );

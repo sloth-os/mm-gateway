@@ -23,7 +23,7 @@ from starlette.staticfiles import StaticFiles
 from mm_gateway.config import Settings
 from mm_gateway.management import ManagementService, load_management_config
 from mm_gateway.observability.metrics import STORE as METRICS
-from mm_gateway.core.exceptions import GatewayError
+from mm_gateway.core.exceptions import GatewayError, RequestLimitError
 from mm_gateway.observability.httplog import frontend_request_log, frontend_response_log
 from mm_gateway.observability.logging import (
     bind_context,
@@ -42,6 +42,7 @@ from mm_gateway.services import (
 )
 from mm_gateway.tasks.store import TaskStore
 from mm_gateway.tasks.voices import VoiceStore, voices_path
+from mm_gateway.usage_store import UsageStore
 
 log = get_logger("app")
 
@@ -96,7 +97,13 @@ def create_app(
 
     registry = Registry(settings)
     # One spend ledger for every modality (docs/design/auto-mode.md#budgets-and-the-ledger).
-    ledger = ledger or CostLedger()
+    usage_store = None
+    if ledger is None:
+        path = settings.usage_state_path
+        if not path and settings.management_config_path:
+            path = f"{settings.management_config_path}.usage.sqlite3"
+        usage_store = UsageStore(Path(path)) if path else None
+        ledger = CostLedger(store=usage_store)
     image_service = ImageService(
         registry, max_sync_wait=settings.max_sync_wait,
         poll_interval=settings.poll_interval, sync_default=settings.image_sync_default,
@@ -141,6 +148,8 @@ def create_app(
             await audio_service.aclose()
             await voice_service.aclose()
             await transcription_service.aclose()
+            if usage_store is not None:
+                usage_store.close()
             await proxy_runner.aclose()
             await plugins.aclose()
             log.info("gateway_stopping")
@@ -229,10 +238,14 @@ def create_app(
             finally:
                 if app.state.settings.enable_metrics:
                     route = request.scope.get("route")
-                    labels = {"method": request.method, "path": getattr(route, "path", "unmatched"),
+                    path = getattr(route, "path", None) or getattr(request.state, "route_template", None)
+                    labels = {"method": request.method, "path": path or "unmatched",
                               "status": str(response.status_code)}
                     METRICS.inc_counter("gateway_http_requests_total", **labels)
-                    METRICS.observe("gateway_http_request_duration_seconds", time.monotonic() - started, **labels)
+                    elapsed = time.monotonic() - started
+                    METRICS.observe("gateway_http_request_duration_seconds", elapsed, **labels)
+                    if path:
+                        registry.activity.record(("route", path, request.method), response.status_code < 400, elapsed)
                 clear_context()
 
         response.body_iterator = logged_iter()
@@ -244,13 +257,16 @@ def create_app(
     @app.exception_handler(GatewayError)
     async def gateway_error_handler(request: Request, exc: GatewayError):
         log.warning("request_error", code=exc.code, provider=exc.provider, message=exc.message)
-        return _problem_response(
+        response = _problem_response(
             request,
             status=exc.status_code,
             code=exc.public_code,
             detail=exc.public_message,
             extensions=exc.details if exc.status_code < 500 else None,
         )
+        if isinstance(exc, RequestLimitError) and exc.retry_after is not None:
+            response.headers["Retry-After"] = str(exc.retry_after)
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):
@@ -325,7 +341,10 @@ _ERROR_RESPONSES: dict[str, dict] = {
         "description": "Invalid request (invalid_request_error / unsupported_feature).",
     },
     "401": {
-        "description": "Missing or unknown API key (unauthorized).",
+        "description": "Missing, unknown or expired API key (unauthorized).",
+    },
+    "402": {
+        "description": "The estimated cost exceeds the remaining key or scope budget.",
     },
     "403": {
         "description": "Key not allowed to perform the request (forbidden).",
@@ -338,6 +357,9 @@ _ERROR_RESPONSES: dict[str, dict] = {
     },
     "422": {
         "description": "Request validation failed or a task failed.",
+    },
+    "429": {
+        "description": "Total request limit or rolling per-minute limit reached.",
     },
     "502": {
         "description": "Generation service returned an error.",
@@ -355,6 +377,8 @@ _ERROR_RESPONSES: dict[str, dict] = {
 _ERROR_EXAMPLES: dict[str, dict] = {
     "400": {"summary": "Invalid request", "code": "invalid_request_error", "detail": "The routing profile is unavailable."},
     "401": {"summary": "Missing API key", "code": "unauthorized", "detail": "Missing API key. Send an 'Authorization: Bearer <token>' header."},
+    "402": {"summary": "Spend limit reached", "code": "budget_exceeded", "detail": "Every model that fits this request would exceed the key's budget."},
+    "429": {"summary": "Rate limit reached", "code": "rate_limit_exceeded", "detail": "The API key has reached its requests per minute limit."},
     "403": {"summary": "Forbidden", "code": "forbidden", "detail": "The API key is not allowed to perform this request."},
     "409": {"summary": "Idempotency conflict", "code": "idempotency_conflict", "detail": "The Idempotency-Key was already used with a different request."},
     "404": {"summary": "Unknown task", "code": "task_not_found", "detail": "image task img_unknown not found"},
@@ -628,12 +652,19 @@ def _install_openapi_customization(app: FastAPI) -> None:
                         error_codes = ["401", "404", "422", "503"]
                     if method == "post" and path in {"/v1/images", "/v1/videos", "/v1/music", "/v1/audio", "/v1/voices",
                                                      "/v1/voices/designs", "/v1/transcriptions"}:
-                        error_codes.append("409")
+                        error_codes.extend(["402", "409", "429"])
+                    if path.startswith("/proxy/"):
+                        error_codes.append("429")
                     for code in error_codes:
                         resp = responses.setdefault(
                             code, {"description": _ERROR_RESPONSES[code]["description"]}
                         )
                         resp.setdefault("description", _ERROR_RESPONSES[code]["description"])
+                        if code == "429":
+                            resp["headers"] = {"Retry-After": {
+                                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                                "schema": {"type": "integer", "minimum": 1},
+                            }}
                         content = resp.setdefault("content", {})
                         content.pop("application/json", None)
                         media = content.setdefault("application/problem+json", {})

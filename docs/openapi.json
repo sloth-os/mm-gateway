@@ -1667,6 +1667,19 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reject new requests at or after this timestamp. Include Z or a UTC offset.",
+            "title": "Expires At"
+          },
           "extra": {
             "additionalProperties": true,
             "title": "Extra",
@@ -1680,6 +1693,45 @@
           "key": {
             "title": "Key",
             "type": "string"
+          },
+          "rate_limit_rpm": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Maximum requests in a rolling 60-second window.",
+            "title": "Rate Limit Rpm"
+          },
+          "total_cost_limit_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime generation spend cap, including reservations.",
+            "title": "Total Cost Limit Usd"
+          },
+          "total_request_limit": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lifetime number of generation and proxy requests.",
+            "title": "Total Request Limit"
           }
         },
         "required": [
@@ -1831,6 +1883,28 @@
       "ManagedTask": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
           "backend": {
             "title": "Backend",
             "type": "string"
@@ -1846,9 +1920,47 @@
             ],
             "title": "Completed At"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
           "created_at": {
             "title": "Created At",
             "type": "integer"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "estimated_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost Usd"
+          },
+          "fallback": {
+            "default": false,
+            "title": "Fallback",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -2037,6 +2149,13 @@
             "title": "Histograms",
             "type": "array"
           },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceMetrics"
+            },
+            "title": "Resources",
+            "type": "array"
+          },
           "selection": {
             "items": {
               "$ref": "#/components/schemas/SelectionHealth"
@@ -2050,7 +2169,8 @@
           "enabled",
           "counters",
           "histograms",
-          "selection"
+          "selection",
+          "resources"
         ],
         "title": "ManagementMetrics",
         "type": "object"
@@ -2116,6 +2236,10 @@
             "title": "Uptime Seconds",
             "type": "number"
           },
+          "usage_persistent": {
+            "title": "Usage Persistent",
+            "type": "boolean"
+          },
           "version": {
             "title": "Version",
             "type": "string"
@@ -2127,6 +2251,7 @@
           "revision",
           "persistent",
           "metrics_enabled",
+          "usage_persistent",
           "backend_types",
           "backends",
           "proxies",
@@ -3451,6 +3576,81 @@
         "title": "ProxyRuntime",
         "type": "object"
       },
+      "RequestUsage": {
+        "additionalProperties": true,
+        "description": "Admitted creates and proxy requests, counted once across upstream retries.",
+        "properties": {
+          "last_minute": {
+            "title": "Last Minute",
+            "type": "integer"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "rate_limit_rpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Limit Rpm"
+          },
+          "rate_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Remaining"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used",
+          "last_minute"
+        ],
+        "title": "RequestUsage",
+        "type": "object"
+      },
       "ResourceLinks": {
         "additionalProperties": true,
         "properties": {
@@ -3464,6 +3664,105 @@
           "self"
         ],
         "title": "ResourceLinks",
+        "type": "object"
+      },
+      "ResourceMetrics": {
+        "additionalProperties": false,
+        "description": "One process lifetime aggregate. A parent identifies the account owner or model modality.",
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "in_flight": {
+            "title": "In Flight",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "key",
+              "backend",
+              "account",
+              "model",
+              "alias",
+              "modality",
+              "profile",
+              "proxy",
+              "proxy_account",
+              "plugin",
+              "route"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "mean_duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Duration S"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "spent_usd": {
+            "title": "Spent Usd",
+            "type": "number"
+          },
+          "succeeded": {
+            "title": "Succeeded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "parent",
+          "requests",
+          "in_flight",
+          "succeeded",
+          "failed",
+          "rejected",
+          "mean_duration_s",
+          "spent_usd",
+          "last_seen"
+        ],
+        "title": "ResourceMetrics",
         "type": "object"
       },
       "RoutingAdjustment": {
@@ -4439,13 +4738,31 @@
       },
       "UsageResponse": {
         "additionalProperties": true,
-        "description": "Spend, reservations and budgets of the authenticated key.",
+        "description": "Period and lifetime spend, reservations and request quotas of the authenticated key.",
         "properties": {
           "currency": {
             "const": "USD",
             "default": "USD",
             "title": "Currency",
             "type": "string"
+          },
+          "expired": {
+            "default": false,
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The key's expiry time in UTC, when configured.",
+            "title": "Expires At"
           },
           "key": {
             "$ref": "#/components/schemas/BudgetState"
@@ -4466,17 +4783,25 @@
           "period": {
             "$ref": "#/components/schemas/UsagePeriod"
           },
+          "requests": {
+            "$ref": "#/components/schemas/RequestUsage"
+          },
           "scopes": {
             "items": {
               "$ref": "#/components/schemas/BudgetState"
             },
             "title": "Scopes",
             "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/BudgetState"
           }
         },
         "required": [
           "period",
-          "key"
+          "key",
+          "total",
+          "requests"
         ],
         "title": "UsageResponse",
         "type": "object"
@@ -5732,6 +6057,39 @@
             },
             "description": "Validation Error"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/proxy/{domain}/{path}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "502": {
             "content": {
               "application/problem+json": {
@@ -5975,6 +6333,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/proxy/{domain}/{path}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -6220,6 +6611,39 @@
             },
             "description": "Validation Error"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/proxy/{domain}/{path}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "502": {
             "content": {
               "application/problem+json": {
@@ -6463,6 +6887,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/proxy/{domain}/{path}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -6708,6 +7165,39 @@
             },
             "description": "Validation Error"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/proxy/{domain}/{path}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "502": {
             "content": {
               "application/problem+json": {
@@ -6951,6 +7441,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/proxy/{domain}/{path}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -7196,6 +7719,39 @@
             },
             "description": "Validation Error"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/proxy/{domain}/{path}",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "502": {
             "content": {
               "application/problem+json": {
@@ -7406,7 +7962,31 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
+          },
+          "402": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Spend limit reached",
+                    "value": {
+                      "code": "budget_exceeded",
+                      "detail": "Every model that fits this request would exceed the key's budget.",
+                      "instance": "/v1/audio",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 402,
+                      "title": "Budget Exceeded",
+                      "type": "urn:mm-gateway:problem:budget_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "The estimated cost exceeds the remaining key or scope budget."
           },
           "403": {
             "content": {
@@ -7513,6 +8093,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/v1/audio",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -7668,7 +8281,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -7951,7 +8564,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -8259,7 +8872,31 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
+          },
+          "402": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Spend limit reached",
+                    "value": {
+                      "code": "budget_exceeded",
+                      "detail": "Every model that fits this request would exceed the key's budget.",
+                      "instance": "/v1/images",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 402,
+                      "title": "Budget Exceeded",
+                      "type": "urn:mm-gateway:problem:budget_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "The estimated cost exceeds the remaining key or scope budget."
           },
           "403": {
             "content": {
@@ -8366,6 +9003,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/v1/images",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -8521,7 +9191,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -8829,7 +9499,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -9044,7 +9714,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -9187,7 +9857,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -9348,7 +10018,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -9537,7 +10207,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -9689,7 +10359,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -9849,7 +10519,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -10030,7 +10700,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -10219,7 +10889,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -10371,7 +11041,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -10504,7 +11174,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -10667,7 +11337,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -10849,7 +11519,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -11039,7 +11709,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -11221,7 +11891,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -11403,7 +12073,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -11584,7 +12254,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -11773,7 +12443,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -11925,7 +12595,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -12162,7 +12832,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -12312,7 +12982,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "404": {
             "content": {
@@ -13269,7 +13939,31 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
+          },
+          "402": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Spend limit reached",
+                    "value": {
+                      "code": "budget_exceeded",
+                      "detail": "Every model that fits this request would exceed the key's budget.",
+                      "instance": "/v1/music",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 402,
+                      "title": "Budget Exceeded",
+                      "type": "urn:mm-gateway:problem:budget_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "The estimated cost exceeds the remaining key or scope budget."
           },
           "403": {
             "content": {
@@ -13376,6 +14070,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/v1/music",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -13531,7 +14258,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -13838,7 +14565,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -14144,7 +14871,31 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
+          },
+          "402": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Spend limit reached",
+                    "value": {
+                      "code": "budget_exceeded",
+                      "detail": "Every model that fits this request would exceed the key's budget.",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 402,
+                      "title": "Budget Exceeded",
+                      "type": "urn:mm-gateway:problem:budget_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "The estimated cost exceeds the remaining key or scope budget."
           },
           "403": {
             "content": {
@@ -14251,6 +15002,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/v1/transcriptions",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -14406,7 +15190,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -14728,7 +15512,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -14931,7 +15715,7 @@
                 }
               }
             },
-            "description": "Spend, reservations and budgets for the current period."
+            "description": "Current and lifetime spend, reservations and request limits."
           },
           "400": {
             "content": {
@@ -14979,7 +15763,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -15141,7 +15925,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Spend and budgets of the authenticated key",
+        "summary": "Spend and request quotas of the authenticated key",
         "tags": [
           "usage"
         ]
@@ -15285,7 +16069,31 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
+          },
+          "402": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Spend limit reached",
+                    "value": {
+                      "code": "budget_exceeded",
+                      "detail": "Every model that fits this request would exceed the key's budget.",
+                      "instance": "/v1/videos",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 402,
+                      "title": "Budget Exceeded",
+                      "type": "urn:mm-gateway:problem:budget_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "The estimated cost exceeds the remaining key or scope budget."
           },
           "403": {
             "content": {
@@ -15392,6 +16200,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/v1/videos",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -15547,7 +16388,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -15854,7 +16695,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -16113,7 +16954,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -16405,7 +17246,31 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
+          },
+          "402": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Spend limit reached",
+                    "value": {
+                      "code": "budget_exceeded",
+                      "detail": "Every model that fits this request would exceed the key's budget.",
+                      "instance": "/v1/voices",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 402,
+                      "title": "Budget Exceeded",
+                      "type": "urn:mm-gateway:problem:budget_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "The estimated cost exceeds the remaining key or scope budget."
           },
           "403": {
             "content": {
@@ -16512,6 +17377,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/v1/voices",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -16723,7 +17621,31 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
+          },
+          "402": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Spend limit reached",
+                    "value": {
+                      "code": "budget_exceeded",
+                      "detail": "Every model that fits this request would exceed the key's budget.",
+                      "instance": "/v1/voices/designs",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 402,
+                      "title": "Budget Exceeded",
+                      "type": "urn:mm-gateway:problem:budget_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "The estimated cost exceeds the remaining key or scope budget."
           },
           "403": {
             "content": {
@@ -16830,6 +17752,39 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "error": {
+                    "summary": "Rate limit reached",
+                    "value": {
+                      "code": "rate_limit_exceeded",
+                      "detail": "The API key has reached its requests per minute limit.",
+                      "instance": "/v1/voices/designs",
+                      "request_id": "req_01HZX4J3K7NQ8X2V9Y6R5W4T3P",
+                      "status": 429,
+                      "title": "Rate Limit Exceeded",
+                      "type": "urn:mm-gateway:problem:rate_limit_exceeded"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Total request limit or rolling per-minute limit reached.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait for a rate slot. Absent for a total request limit.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "502": {
             "content": {
@@ -16985,7 +17940,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -17223,7 +18178,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {
@@ -17506,7 +18461,7 @@
                 }
               }
             },
-            "description": "Missing or unknown API key (unauthorized)."
+            "description": "Missing, unknown or expired API key (unauthorized)."
           },
           "403": {
             "content": {

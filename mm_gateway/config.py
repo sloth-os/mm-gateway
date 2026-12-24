@@ -20,9 +20,11 @@ staging Volcengine account) and route a given front-end key to a chosen subset.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -317,8 +319,8 @@ def _key_budget(raw: Any, key_id: str) -> KeyBudget | None:
         if value is None:
             return None
         number = float(value)
-        if number < 0:
-            raise ValueError(f"keys[{key_id}].budget.{name} must not be negative")
+        if isinstance(value, bool) or not math.isfinite(number) or number < 0:
+            raise ValueError(f"keys[{key_id}].budget.{name} must be finite and non-negative")
         return number
 
     return KeyBudget(limit_usd=amount("limit_usd"), period=period,
@@ -348,6 +350,20 @@ def _routing_profiles(raw: Any) -> dict[str, RoutingProfile]:
             fallback=fallback,
         )
     return profiles
+
+
+def parse_key_expiry(value: datetime | str | None) -> datetime | None:
+    """Accept offset-aware ISO timestamps and YAML timestamps, stored in UTC."""
+    if value is None:
+        return None
+    try:
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value)
+        if isinstance(value, datetime) and value.utcoffset() is not None:
+            return value.astimezone(UTC)
+    except (ValueError, OverflowError):
+        pass
+    raise ValueError("expires_at must be an ISO 8601 date and time with Z or a UTC offset")
 
 
 @dataclass(frozen=True)
@@ -380,6 +396,25 @@ class KeyConfig:
     # Operator spend cap for this key (None = unlimited).
     budget: KeyBudget | None = None
     enabled: bool = True
+    # Independent of the calendar budget. All three apply across modalities.
+    total_cost_limit_usd: float | None = None
+    total_request_limit: int | None = None
+    rate_limit_rpm: int | None = None
+    expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "expires_at", parse_key_expiry(self.expires_at))
+        cost = self.total_cost_limit_usd
+        if cost is not None and (type(cost) not in (int, float) or not math.isfinite(cost) or cost < 0):
+            raise ValueError(f"keys[{self.id}].total_cost_limit_usd must be finite and non-negative")
+        for name, minimum in (("total_request_limit", 0), ("rate_limit_rpm", 1)):
+            value = getattr(self, name)
+            if value is not None and (type(value) is not int or value < minimum):
+                raise ValueError(f"keys[{self.id}].{name} must be an integer >= {minimum}")
+
+    @property
+    def expired(self) -> bool:
+        return self.expires_at is not None and datetime.now(UTC) >= self.expires_at
 
 
 @dataclass(frozen=True)
@@ -406,6 +441,7 @@ class Settings:
     # Management uses a separate credential; generation keys never grant admin access.
     management_api_key: str | None = field(default_factory=lambda: _env("MANAGEMENT_API_KEY"))
     management_config_path: str | None = field(default_factory=lambda: _env("MANAGEMENT_CONFIG_PATH"))
+    usage_state_path: str | None = field(default_factory=lambda: _env("USAGE_STATE_PATH"))
     # Cloned and designed voices, kept across restarts. Without an explicit path: voices.json beside management.json.
     voices_state_path: str | None = field(default_factory=lambda: _env("VOICES_STATE_PATH"))
 
@@ -469,7 +505,7 @@ class Settings:
 
     def key_for(self, token: str) -> KeyConfig | None:
         for k in self.keys:
-            if k.enabled and k.key == token:
+            if k.enabled and k.key == token and not k.expired:
                 return k
         return None
 
@@ -575,6 +611,10 @@ class Settings:
                 default_transcription_backend=k.get("default_transcription_backend"),
                 extra=dict(k.get("extra") or {}),
                 budget=_key_budget(k.get("budget"), str(k["id"])),
+                total_cost_limit_usd=k.get("total_cost_limit_usd"),
+                total_request_limit=k.get("total_request_limit"),
+                rate_limit_rpm=k.get("rate_limit_rpm"),
+                expires_at=k.get("expires_at"),
                 enabled=_bool(k.get("enabled", True)),
             )
             for k in (raw.get("keys") or [])
@@ -626,6 +666,7 @@ class Settings:
             enable_metrics=_bool(defaults.get("enable_metrics", _env("ENABLE_METRICS", "true"))),
             management_api_key=management.get("api_key", _env("MANAGEMENT_API_KEY")),
             management_config_path=management.get("config_path", _env("MANAGEMENT_CONFIG_PATH")),
+            usage_state_path=budget.get("state_path", _env("USAGE_STATE_PATH")),
             voices_state_path=voices.get("state_path", _env("VOICES_STATE_PATH")),
             plugins_dir=str(plugins.get("directory", _env("PLUGINS_DIR", "./plugins"))),
             plugins_state_path=plugins.get("state_path", _env("PLUGINS_STATE_PATH")),
@@ -997,6 +1038,10 @@ class Settings:
         token = _env("GATEWAY_API_KEY") or ""
         keys = [KeyConfig(
             id="env", key=token,
+            total_cost_limit_usd=float(cost) if (cost := _env("GATEWAY_TOTAL_COST_LIMIT_USD")) else None,
+            total_request_limit=int(total) if (total := _env("GATEWAY_TOTAL_REQUEST_LIMIT")) else None,
+            rate_limit_rpm=int(rpm) if (rpm := _env("GATEWAY_RATE_LIMIT_RPM")) else None,
+            expires_at=_env("GATEWAY_API_KEY_EXPIRES_AT"),
             allow_backends=[b.name for b in backends] + [p.host for p in proxies],
             default_image_backend=_env("DEFAULT_IMAGE_PROVIDER"),
             default_video_backend=_env("DEFAULT_VIDEO_PROVIDER"),

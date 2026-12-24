@@ -136,6 +136,90 @@ runtime configuration and revision intact. Unchanged backends retain their SDK
 clients. Background monitors for already accepted tasks keep their owning
 provider client, and administrative observation never initiates provider polling.
 
+### API key limits
+
+Open **API keys → Add API key** in `/admin/`. Choose a stable key ID, enter a
+token or use **Generate token**, and copy it before saving. The browser generates
+the token locally and the API redacts it after saving. An enabled key with a
+blank token allows anonymous requests, including requests with an unrecognized
+token. Disable or secure any open key if every caller must authenticate.
+
+**Expiry time** is optional. The editor uses your browser's local time zone.
+For YAML and management requests, set `expires_at` to an ISO 8601 timestamp
+with a UTC offset or `Z`. For example, `2030-12-31T18:00:00-05:00` and
+`2030-12-31T23:00:00Z` represent the same cutoff. The gateway stores UTC.
+Leave the field blank or send `null` for a key that never expires.
+
+At the cutoff, the gateway rejects new requests, including polls, with HTTP
+401 `api_key_expired`. MCP checks expiry on each tool call. New WebSocket
+handshakes fail. Accepted tasks still settle normally and connected streams can
+finish. A recognized expired token cannot fall back to an open key. An expired
+open key stops granting anonymous access.
+
+**API keys** and **Usage** show the expiry and mark expired keys. To renew an
+enabled key, choose **Configure** and move the time forward or use **Clear
+expiry**. Existing tokens and usage totals are preserved. Expiry is independent
+of the Enabled switch and applies only to generation keys.
+
+**Usage limits** accepts three independent settings. Leave a field empty for
+unlimited usage, or send `null` in the management API. For example, a replacement
+body for `PUT /v1/management/keys/illustration` with the current `If-Match` is
+
+```json
+{
+  "id": "illustration",
+  "key": "replace-with-a-private-token",
+  "total_cost_limit_usd": 100,
+  "total_request_limit": 5000,
+  "rate_limit_rpm": 30,
+  "expires_at": "2030-12-31T23:00:00Z",
+  "budget": {"period": "day", "limit_usd": 10}
+}
+```
+
+| Field | What it limits | When exceeded |
+| --- | --- | --- |
+| `total_cost_limit_usd` | Settled USD plus active reservations and the new estimate, across all periods. Accepts zero or more. | HTTP 402 `budget_exceeded` |
+| `total_request_limit` | Admitted requests across all periods. A zero limit blocks all new admissions. | HTTP 429 `request_limit_exceeded` |
+| `rate_limit_rpm` | Admitted requests in the rolling last 60 seconds. Use a positive integer. | HTTP 429 `rate_limit_exceeded` with `Retry-After` in seconds |
+
+Each new generation, voice or transcription request through HTTP or MCP counts
+once on admission, even if the provider fails. So does each authorized proxy
+HTTP forward or WebSocket connection attempt. Proxy traffic has no USD price.
+Provider retries, fallbacks, idempotent replays, polls, estimates, reads and
+requests refused before admission consume no additional allowance. A limited
+WebSocket handshake is rejected before connection.
+
+Calendar and scope budgets still apply. If a legacy `budget.period: total` and
+a total cost limit are both present, the lower amount wins. Unpriced generation
+is blocked with HTTP 422 `cost_limit_exceeded` under a cost cap unless
+`budget.allow_unpriced` is enabled. A provider can report a final charge larger
+than the estimate. That charge is recorded in full and can put the key over
+budget. See [how reservations settle](design/auto-mode.md#budgets-and-the-ledger).
+
+The same fields work in YAML under `keys[]`. With environment-only configuration
+the implicit key reads `GATEWAY_TOTAL_COST_LIMIT_USD`, `GATEWAY_TOTAL_REQUEST_LIMIT`,
+`GATEWAY_RATE_LIMIT_RPM` and `GATEWAY_API_KEY_EXPIRES_AT`.
+
+**Usage** shows current spend, reservations, and remaining request and rate
+allowances. Totals are keyed by ID. Rotating a token, editing limits or reusing a
+deleted ID preserves its history. Tracking starts when the gateway first runs
+with these counters, even for unlimited keys.
+
+Set `USAGE_STATE_PATH` or YAML `budget.state_path` to a writable SQLite file to
+persist admissions and settled spend. With `MANAGEMENT_CONFIG_PATH` the default
+is that path plus `.usage.sqlite3`, on the persistent volume in Compose. Without
+either path, totals reset on restart. The database holds aggregates by key ID,
+date, model, modality and scope. Protect it and its journal files as operational
+data. The rate window, unfinished reservations, task history and activity
+metrics are in memory and reset on restart. Use a single gateway worker for
+these limits.
+
+If the database becomes unwritable, the gateway returns HTTP 503
+`usage_store_error` before forwarding new work. A charge that fails to save
+stays in memory and retries before the next admission and on graceful shutdown.
+Restore database access before restarting to avoid losing pending charges.
+
 ### Active models, discovery and aliases
 
 The backend editor shows built-in models for the selected provider, can **List
@@ -282,27 +366,53 @@ migration; configurations using YAML anchors, aliases or explicit tags are
 serialized again to preserve their types and values.
 
 Use one gateway worker for live management. Multiple workers or replicas have
-independent registries, metrics, task stores, ledgers and configuration revisions;
-the overlay is not a shared or broadcast control plane. Task and usage history
-remains process-local with the default stores, even when configuration is persisted.
+independent registries, metrics, task stores, ledgers and configuration revisions.
+Sharing the same configuration or usage file does not synchronize workers.
 
 ## Observability endpoints
 
 - `GET /v1/management/status`: process uptime, configured backend types,
   active/configured/enabled state, account ids, models, proxies, key counts and
-  task totals by lifecycle state.
+  task totals by lifecycle state. `usage_persistent` indicates whether the
+  bundled ledger has persistent storage.
 - `GET /v1/management/metrics`: timestamped counters and duration summaries
-  (`count`, `sum`, `min`, `max`, `mean`), plus live account selection health.
+  (`count`, `sum`, `min`, `max`, `mean`), live account selection health and
+  per-resource activity in `resources`.
   Counter and duration storage holds aggregates rather than one entry per
   observation. Selection success and attempts are time-decayed values;
   cooldowns and EWMA latency match the auto-router's selection store.
 - `GET /v1/management/tasks`: cached task summaries with public task id, owner,
-  backend, model, modality, status and timestamps. Prompts and output media are
+  backend, account, model, modality, status, timestamps, duration, attempts,
+  fallback, estimated cost and settled cost. Prompts and output media are
   omitted. Filter by `modality`, `status`, `key_id` and `backend`; paginate with
   `offset` and `limit` (1–200, default 50), newest first.
 - `GET /v1/management/usage`: the cost ledger's current budget period, spend,
-  reservations, scope and model breakdown for every configured key. Optionally
-  filter with `key_id`.
+  reservations, scope and model breakdown for every configured key. `expires_at`
+  (when set), `expired`, `total` and `requests` also appear in `GET /v1/usage`
+  and MCP `get_usage` for the authenticated key. Optionally filter management
+  usage with `key_id`. The Prometheus gauge `gateway_key_expires_at_seconds`
+  gives the Unix timestamp for each key with a configured expiry.
+
+**Metrics → Resource activity** includes idle resources and retains activity
+since startup across configuration changes. Search by name or parent and
+filter to failures and rejections. Key, backend and proxy cards link directly
+to the corresponding view.
+
+| Resource | What one observation represents |
+| --- | --- |
+| API key | One generation or proxy request, including refusals at admission |
+| Modality, model alias, routing profile | One generation request using that resource |
+| Backend, backend account, resolved model | One upstream generation attempt, including fallback attempts |
+| Proxy | One forward through response headers or one WebSocket session |
+| Proxy account | One upstream HTTP attempt or WebSocket handshake |
+| Plugin | One invocation of a plugin hook |
+| HTTP route | One completed HTTP request grouped by method and route template |
+
+Generation time includes the wait for a terminal task status. Success rate uses
+completed observations including rejections. Mean duration excludes rejections
+and work still in flight. Resource rows overlap, so summing across resource
+types would double-count spend. Use **Usage** for admitted totals and budget
+enforcement. Disabling metrics leaves limits and usage accounting active.
 
 HTTP counters use route templates as labels rather than individual task ids.
 Provider-call duration statistics and async task statistics keep their existing

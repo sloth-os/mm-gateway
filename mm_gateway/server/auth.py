@@ -17,7 +17,7 @@ import secrets
 from fastapi import Request
 
 from mm_gateway.config import KeyConfig, Settings
-from mm_gateway.core.exceptions import ForbiddenError, UnauthorizedError
+from mm_gateway.core.exceptions import ExpiredKeyError, ForbiddenError, UnauthorizedError
 from mm_gateway.tasks.store import TaskRecord
 
 
@@ -43,10 +43,13 @@ def resolve_key(settings: Settings, token: str | None) -> KeyConfig:
         key = settings.key_for(token)
         if key is not None:
             return key
+        # A known expired token must never acquire an open key's access.
+        if any(k.key == token and k.expired for k in settings.keys):
+            raise ExpiredKeyError()
     # No token, or an unknown one: fall back to an open key if configured.
-    for k in settings.keys:
-        if k.enabled and not k.key:
-            return k
+    open_key = settings.key_for("")
+    if open_key is not None:
+        return open_key
     if token:
         raise UnauthorizedError("Unknown API key.")
     raise UnauthorizedError("Missing API key. Send an 'Authorization: Bearer <token>' header.")
@@ -56,6 +59,8 @@ def get_api_key(request: Request) -> KeyConfig:
     """FastAPI dependency: resolve the bearer token on the request to a KeyConfig."""
     original = getattr(request.state, "plugin_api_key", None)
     if original is not None:
+        if original.expired:
+            raise ExpiredKeyError()
         return original
     return resolve_key(request.app.state.settings, _extract_token(request))
 

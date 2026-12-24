@@ -47,6 +47,7 @@ from mm_gateway.core.exceptions import (
 )
 from mm_gateway.observability.httplog import backend_event_hooks
 from mm_gateway.observability.logging import get_logger
+from mm_gateway.observability.resources import ResourceActivity
 from mm_gateway.observability.selection import STORE as SELECTION_STORE
 from mm_gateway.providers._http import proxy_kwargs
 
@@ -223,6 +224,7 @@ class ProxyRunner:
         request's ranking reflects what just happened. The last failure is
         surfaced when every account is exhausted.
         """
+        activity = request.app.state.registry.activity
         body = await request.body()
         query_params = list(request.query_params.multi_items())
         accounts = _ranked_accounts(proxy)
@@ -253,7 +255,7 @@ class ProxyRunner:
                 resp = await client.send(upstream_req, stream=True)
             except httpx.TimeoutException as exc:
                 latency = time.monotonic() - start
-                self._observe(proxy, account_id, "failure", latency, rate_limited=False)
+                self._observe(activity, proxy, account_id, "failure", latency, rate_limited=False)
                 log.info("proxy_attempt_failed", proxy=proxy.host, account=account_id,
                          method=method, url=upstream_url, latency_s=round(latency, 3),
                          error=f"timeout: {exc}", retryable=True)
@@ -263,7 +265,7 @@ class ProxyRunner:
                 continue
             except httpx.HTTPError as exc:
                 latency = time.monotonic() - start
-                self._observe(proxy, account_id, "failure", latency, rate_limited=False)
+                self._observe(activity, proxy, account_id, "failure", latency, rate_limited=False)
                 log.info("proxy_attempt_failed", proxy=proxy.host, account=account_id,
                          method=method, url=upstream_url, latency_s=round(latency, 3),
                          error=f"transport: {exc}", retryable=True)
@@ -278,7 +280,7 @@ class ProxyRunner:
                 # before we try the next account.
                 await resp.aclose()
                 rate_limited = resp.status_code == 429
-                self._observe(proxy, account_id, "failure", latency, rate_limited=rate_limited)
+                self._observe(activity, proxy, account_id, "failure", latency, rate_limited=rate_limited)
                 log.info("proxy_attempt_failed", proxy=proxy.host, account=account_id,
                          method=method, url=upstream_url, latency_s=round(latency, 3),
                          status=resp.status_code, rate_limited=rate_limited, retryable=True)
@@ -292,8 +294,8 @@ class ProxyRunner:
             # 429/5xx on the *last* account is also streamed verbatim here so
             # the client sees the real upstream status rather than a wrapped 502.
             outcome = "failure" if resp.status_code >= 500 or resp.status_code == 429 else "success"
-            self._observe(proxy, account_id, outcome, latency,
-                          rate_limited=resp.status_code == 429)
+            self._observe(activity, proxy, account_id, outcome, latency,
+                          rate_limited=resp.status_code == 429, status=resp.status_code)
             log.info("proxy_attempt_ok" if outcome == "success" else "proxy_attempt_final",
                      proxy=proxy.host, account=account_id, method=method, url=upstream_url,
                      latency_s=round(latency, 3), status=resp.status_code,
@@ -308,8 +310,12 @@ class ProxyRunner:
         )
 
     @staticmethod
-    def _observe(proxy: ProxyConfig, account_id: str, outcome: str,
-                 latency: float, *, rate_limited: bool) -> None:
+    def _observe(activity: ResourceActivity | None, proxy: ProxyConfig, account_id: str, outcome: str,
+                 latency: float, *, rate_limited: bool, status: int | None = None) -> None:
+        if activity is not None:
+            # A client 4xx is unsuccessful traffic but does not penalize account selection.
+            success = status < 400 if status is not None else outcome == "success"
+            activity.record(("proxy_account", account_id, proxy.host), success, latency)
         SELECTION_STORE.observe(
             backend=proxy.host, account=account_id, model="*", modality="proxy",
             outcome=outcome, latency_s=latency, rate_limited=rate_limited,
@@ -414,7 +420,8 @@ async def bridge_websocket(
     request_query: str,
     request_headers,
     client_ws,
-) -> None:
+    *, activity: ResourceActivity | None = None,
+) -> bool:
     """Bridge a client WebSocket to an upstream ws/wss connection.
 
     Tries each ranked account on the upstream handshake (a connect failure or
@@ -441,7 +448,7 @@ async def bridge_websocket(
     accounts = _ranked_accounts(proxy)
     if not accounts:
         await _ws_reject(client_ws, 4503, "proxy has no configured account")
-        return
+        return False
 
     upstream = None
     chosen_account: str | None = None
@@ -449,7 +456,7 @@ async def bridge_websocket(
         ws_proxy = _ws_connect_proxy(proxy.outbound_proxy)
     except ProviderRequestError as exc:
         await _ws_reject(client_ws, 4503, f"outbound proxy misconfigured: {exc.message}")
-        return
+        return False
     for index, (account_id, account_headers, _score) in enumerate(accounts):
         upstream_url = _ws_url(proxy.base_url, path)
         if query:
@@ -473,7 +480,7 @@ async def bridge_websocket(
             status = _ws_handshake_status(exc)
             if status is not None and status < 500 and status not in (429, 401, 403):
                 retryable = False
-            ProxyRunner._observe(proxy, account_id, "failure", latency,
+            ProxyRunner._observe(activity, proxy, account_id, "failure", latency,
                                  rate_limited=status == 429)
             log.info("proxy_ws_connect_failed", proxy=proxy.host, account=account_id,
                      url=upstream_url, latency_s=round(latency, 3),
@@ -486,10 +493,10 @@ async def bridge_websocket(
                 # code per RFC 6455 §7.4).
                 await _ws_reject(client_ws, 4502,
                                  f"upstream refused: {status or 'error'}")
-                return
+                return False
             continue
         latency = time.monotonic() - start
-        ProxyRunner._observe(proxy, account_id, "success", latency, rate_limited=False)
+        ProxyRunner._observe(activity, proxy, account_id, "success", latency, rate_limited=False)
         chosen_account = account_id
         log.info("proxy_ws_connect_ok", proxy=proxy.host, account=account_id,
                  url=upstream_url, latency_s=round(latency, 3),
@@ -498,7 +505,7 @@ async def bridge_websocket(
 
     if upstream is None:
         await _ws_reject(client_ws, 4502, "all upstream accounts failed to connect")
-        return
+        return False
 
     await client_ws.accept(
         subprotocol=_negotiated_subprotocol(upstream, subprotocols)
@@ -531,6 +538,7 @@ async def bridge_websocket(
                                    reason=(reason or "")[:125])
         except Exception:  # noqa: BLE001
             pass
+    return True
 
 
 def _forward_headers_drop_auth(client_headers, proxy: ProxyConfig, account_id: str,
