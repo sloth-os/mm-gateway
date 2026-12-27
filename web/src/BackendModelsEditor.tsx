@@ -60,30 +60,40 @@ function VoiceDesignModelPicker({
   }
 
   return (
-    <>
-      <label className="field">
-        Voice design model
-        <select
-          aria-label="Voice design model"
-          value={custom ? "custom" : model}
-          onChange={(event) => {
-            const value = event.target.value;
-            if (value === "custom") choose("", true);
-            else choose(value);
-          }}
-        >
-          <option value="">Provider default</option>
-          {models.length > 0 && (
-            <optgroup label="Built-in">
-              {models.map((id) => (
-                <option value={id} key={id}>
-                  {id}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          <option value="custom">Custom model ID…</option>
-        </select>
+    <fieldset className="voice-design-models">
+      <legend>Voice design model</legend>
+      <label className="model-option">
+        <input
+          type="radio"
+          name="voice-design-model"
+          value=""
+          checked={!custom && !model}
+          onChange={() => choose("")}
+        />
+        Provider default
+      </label>
+      {models.map((id) => (
+        <label className="model-option" key={id}>
+          <input
+            type="radio"
+            name="voice-design-model"
+            value={id}
+            checked={!custom && model === id}
+            onChange={() => choose(id)}
+          />
+          <code>{id}</code>
+          <span aria-hidden="true">Built-in</span>
+        </label>
+      ))}
+      <label className="model-option">
+        <input
+          type="radio"
+          name="voice-design-model"
+          value="custom"
+          checked={custom}
+          onChange={() => choose("", true)}
+        />
+        Custom model ID
       </label>
       {custom && (
         <label className="field">
@@ -103,7 +113,7 @@ function VoiceDesignModelPicker({
         {backend.type === "minimax" &&
           " Use the provider default for MiniMax’s own API. Only select an ID if your aggregator requires one."}
       </p>
-    </>
+    </fieldset>
   );
 }
 
@@ -239,7 +249,7 @@ export function BackendModelsEditor({
       </label>
       <p className="field-hint">
         {automatic
-          ? "Provider defaults are enabled. Selecting or clearing a model switches to an explicit allowlist."
+          ? "Provider defaults are enabled. Changing a model checkbox switches to an explicit allowlist."
           : "Only selected models are allowed. Unselected models are blocked, including through aliases. An empty selection disables all models."}
       </p>
       {catalogError && (

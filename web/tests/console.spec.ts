@@ -566,7 +566,7 @@ test("selects built-in, discovered and manual models and routes aliases", async 
   await expect(card).toHaveCount(0);
 });
 
-test("chooses and clears a built-in voice design model separately from speech", async ({
+test("lists built-in voice design choices under Audio models and saves one separately from speech", async ({
   page,
   request,
 }) => {
@@ -577,7 +577,10 @@ test("chooses and clears a built-in voice design model separately from speech", 
   await page.getByLabel("Provider API key", { exact: true }).fill("test-key");
   const provider = page.getByLabel("Provider type");
   const options = page.getByLabel("Provider options (JSON)");
-  const picker = page.getByRole("combobox", { name: "Voice design model" });
+  const audio = page.getByRole("group", { name: "Audio models", exact: true });
+  const picker = audio.getByRole("group", { name: "Voice design model" });
+  const choice = (name: string) =>
+    picker.getByRole("radio", { name, exact: true });
   const defaults = page.getByLabel("Use provider defaults");
   await provider.selectOption("openai");
   await expect(
@@ -587,23 +590,29 @@ test("chooses and clears a built-in voice design model separately from speech", 
 
   await provider.selectOption("elevenlabs");
   await options.fill('{"audio_only":true}');
-  await picker.selectOption("eleven_ttv_v3");
+  await expect(choice("eleven_ttv_v3")).toBeVisible();
+  await expect(choice("eleven_multilingual_ttv_v2")).toBeVisible();
+  await choice("eleven_multilingual_ttv_v2").check();
+  await choice("eleven_ttv_v3").check();
+  await expect(choice("eleven_multilingual_ttv_v2")).not.toBeChecked();
+  await expect(audio.getByLabel("Activate audio model eleven_v3")).toBeChecked();
   await expect(defaults).toBeChecked();
   expect(JSON.parse(await options.inputValue())).toEqual({
     audio_only: true,
     voice_design_model: "eleven_ttv_v3",
   });
   await provider.selectOption("minimax");
-  await expect(picker).toHaveValue("");
+  await expect(choice("Provider default")).toBeChecked();
+  await expect(choice("eleven_ttv_v3")).toHaveCount(0);
   expect(JSON.parse(await options.inputValue())).toEqual({ audio_only: true });
-  await picker.selectOption("custom");
+  await choice("Custom model ID").check();
   const manual = page.getByLabel("Custom voice design model ID");
   await manual.pressSequentially("minimax-voice-design-next");
   expect(JSON.parse(await options.inputValue()).voice_design_model).toBe(
     "minimax-voice-design-next",
   );
   await options.fill('{"audio_only":true}');
-  await expect(picker).toHaveValue("");
+  await expect(choice("Provider default")).toBeChecked();
   await expect(manual).toHaveCount(0);
   await options.fill('{"transcription_only":true}');
   await expect(picker).toHaveCount(0);
@@ -611,7 +620,7 @@ test("chooses and clears a built-in voice design model separately from speech", 
     '{"audio_only":true,"voice_design_model":"custom-design"}',
   );
   await expect(manual).toHaveValue("custom-design");
-  await picker.selectOption("minimax-voice-design");
+  await choice("minimax-voice-design").check();
   await expect(defaults).toBeChecked();
   await expect(
     page
@@ -637,8 +646,8 @@ test("chooses and clears a built-in voice design model separately from speech", 
     extra: { audio_only: true, voice_design_model: "minimax-voice-design" },
   });
   await card.getByRole("button", { name: "Configure" }).click();
-  await expect(picker).toHaveValue("minimax-voice-design");
-  await picker.selectOption("");
+  await expect(choice("minimax-voice-design")).toBeChecked();
+  await choice("Provider default").check();
   await save.click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await savedBackend()).extra).toEqual({ audio_only: true });

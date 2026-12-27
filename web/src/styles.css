@@ -1473,6 +1473,19 @@ td {
   color: #627a68;
   padding: 0 5px;
 }
+.voice-design-models {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 4px 0 0;
+  border: 0;
+  border-top: 1px solid #e2e9e4;
+}
+.voice-design-models legend {
+  padding-left: 0;
+}
+.voice-design-models .field-hint {
+  margin-top: 6px;
+}
 .model-option {
   display: flex;
   gap: 8px;
