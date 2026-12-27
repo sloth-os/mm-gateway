@@ -58,6 +58,9 @@ class ManagedBackend(ManagementModel):
 
 class BackendModelCatalog(ManagementModel):
     models: dict[ModelModality, list[str]]
+    voice_design_models: list[str] | None = Field(
+        default=None, description="Upstream IDs for extra.voice_design_model. Omitted when voice design is unsupported. "
+                                  "An empty list means the provider has no named built-in design model.")
 
 
 class DiscoveredModel(ManagementModel):

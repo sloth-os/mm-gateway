@@ -161,6 +161,9 @@ class VoiceCloneProvider(VoiceProvider):
 
 
 class VoiceDesignProvider(VoiceProvider):
+    # Upstream choices for extra.voice_design_model. Clients route designs by audio model.
+    voice_design_models: ClassVar[list[str]] = []
+
     @abstractmethod
     async def create_voice_design_task(self, request: UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:
         """Accept a voice design without waiting for it."""

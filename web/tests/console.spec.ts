@@ -566,6 +566,87 @@ test("selects built-in, discovered and manual models and routes aliases", async 
   await expect(card).toHaveCount(0);
 });
 
+test("chooses and clears a built-in voice design model separately from speech", async ({
+  page,
+  request,
+}) => {
+  await connect(page);
+  await page.getByRole("button", { name: "Backends", exact: true }).click();
+  await page.getByRole("button", { name: "Add backend" }).click();
+  await page.getByLabel("Backend name", { exact: true }).fill("voice-picker");
+  await page.getByLabel("Provider API key", { exact: true }).fill("test-key");
+  const provider = page.getByLabel("Provider type");
+  const options = page.getByLabel("Provider options (JSON)");
+  const picker = page.getByRole("combobox", { name: "Voice design model" });
+  const defaults = page.getByLabel("Use provider defaults");
+  await provider.selectOption("openai");
+  await expect(
+    page.getByLabel("Activate audio model tts-1", { exact: true }),
+  ).toBeVisible();
+  await expect(picker).toHaveCount(0);
+
+  await provider.selectOption("elevenlabs");
+  await options.fill('{"audio_only":true}');
+  await picker.selectOption("eleven_ttv_v3");
+  await expect(defaults).toBeChecked();
+  expect(JSON.parse(await options.inputValue())).toEqual({
+    audio_only: true,
+    voice_design_model: "eleven_ttv_v3",
+  });
+  await provider.selectOption("minimax");
+  await expect(picker).toHaveValue("");
+  expect(JSON.parse(await options.inputValue())).toEqual({ audio_only: true });
+  await picker.selectOption("custom");
+  const manual = page.getByLabel("Custom voice design model ID");
+  await manual.pressSequentially("minimax-voice-design-next");
+  expect(JSON.parse(await options.inputValue()).voice_design_model).toBe(
+    "minimax-voice-design-next",
+  );
+  await options.fill('{"audio_only":true}');
+  await expect(picker).toHaveValue("");
+  await expect(manual).toHaveCount(0);
+  await options.fill('{"transcription_only":true}');
+  await expect(picker).toHaveCount(0);
+  await options.fill(
+    '{"audio_only":true,"voice_design_model":"custom-design"}',
+  );
+  await expect(manual).toHaveValue("custom-design");
+  await picker.selectOption("minimax-voice-design");
+  await expect(defaults).toBeChecked();
+  await expect(
+    page
+      .getByLabel("Alias target model")
+      .getByRole("option", { name: "minimax-voice-design" }),
+  ).toHaveCount(0);
+  const save = page.getByRole("button", { name: "Save changes", exact: true });
+  await save.click();
+  const card = page.locator(".resource-card").filter({
+    has: page.getByRole("heading", { name: "voice-picker", exact: true }),
+  });
+  await expect(card).toBeVisible();
+  const savedBackend = async () => {
+    const response = await request.get("v1/management/config", {
+      headers: { Authorization: "Bearer management-test" },
+    });
+    return (await response.json()).config.backends.find(
+      (item: { name: string }) => item.name === "voice-picker",
+    );
+  };
+  expect(await savedBackend()).toMatchObject({
+    models: null,
+    extra: { audio_only: true, voice_design_model: "minimax-voice-design" },
+  });
+  await card.getByRole("button", { name: "Configure" }).click();
+  await expect(picker).toHaveValue("minimax-voice-design");
+  await picker.selectOption("");
+  await save.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await savedBackend()).extra).toEqual({ audio_only: true });
+  await card.getByRole("button", { name: "Delete voice-picker" }).click();
+  await page.getByRole("button", { name: "Delete resource" }).click();
+  await expect(card).toHaveCount(0);
+});
+
 test("shows actionable configuration examples and supports manual models after discovery failure", async ({
   page,
 }) => {

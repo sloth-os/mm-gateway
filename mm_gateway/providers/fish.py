@@ -83,6 +83,7 @@ class FishAudioProvider(SpeechDesignMixin, SpeechTaskMixin, FishTranscriptionMix
     # s3-pro-free (S3 Pro at $0 under fair-use limits, for testing and prototyping) is served only when configured
     # (extra.audio_model or models.audio), so cost-optimized routing never moves production speech to it on its own.
     audio_models = ["s3-pro", "drama-3", "s2.1-pro", "s2-pro", "s1"]
+    voice_design_models = [_DESIGN_MODEL]
     # No voice model: the speech model's own default voice.
     default_voice = ""
     default_speech_base = _API

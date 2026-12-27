@@ -51,7 +51,10 @@ import {
   type TaskList,
   type UsageList,
 } from "./sdk/management";
-import { BackendModelsEditor } from "./BackendModelsEditor";
+import {
+  BackendModelsEditor,
+  withVoiceDesignModel,
+} from "./BackendModelsEditor";
 import { ConfigurationExample } from "./ConfigurationExample";
 import { PluginStore } from "./PluginStore";
 import {
@@ -1901,6 +1904,9 @@ function ResourceEditor({
                           setDraft((current) => ({
                             ...current,
                             type: event.target.value,
+                            extra: withVoiceDesignModel(
+                              current.extra as Backend["extra"],
+                            ),
                             models: null,
                             model_aliases: {},
                           }))
@@ -2174,8 +2180,13 @@ function JsonField({
   value: unknown;
   onChange: (value: unknown) => void;
 }) {
-  const [raw, setRaw] = useState(JSON.stringify(value ?? null, null, 2));
+  // Keep the user's formatting while typing, but reflect changes from other form controls.
+  const [edit, setEdit] = useState<{ value: unknown; raw: string }>();
   const [error, setError] = useState("");
+  const raw =
+    edit && (edit.value === value || error)
+      ? edit.raw
+      : JSON.stringify(value ?? null, null, 2);
   return (
     <label className="field">
       {label}
@@ -2185,12 +2196,15 @@ function JsonField({
         className="code-editor"
         value={raw}
         onChange={(event) => {
-          setRaw(event.target.value);
+          const raw = event.target.value;
           try {
-            onChange(JSON.parse(event.target.value));
+            const parsed = JSON.parse(raw);
+            setEdit({ value: parsed, raw });
+            onChange(parsed);
             setError("");
             event.target.setCustomValidity("");
           } catch {
+            setEdit({ value, raw });
             setError("Enter valid JSON.");
             event.target.setCustomValidity("Enter valid JSON.");
           }

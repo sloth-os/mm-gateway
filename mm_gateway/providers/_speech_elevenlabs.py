@@ -22,16 +22,19 @@ _FORMATS = {
 
 
 # Voice Design (POST /v1/text-to-voice/design): the voice-design model of the speech model's generation.
+_TTV_V3 = "eleven_ttv_v3"
+_TTV_V2 = "eleven_multilingual_ttv_v2"
 _TTV_V3_TARGETS = {"eleven_v3", "eleven_v4", "eleven_v4_turbo"}
 
 
 def _design_model(speech_model: str) -> str:
-    return "eleven_ttv_v3" if speech_model in _TTV_V3_TARGETS else "eleven_multilingual_ttv_v2"
+    return _TTV_V3 if speech_model in _TTV_V3_TARGETS else _TTV_V2
 
 
 class ElevenLabsSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
     audio_models = ["eleven_multilingual_v2", "eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_v3",
                     "eleven_v4", "eleven_v4_turbo"]
+    voice_design_models = [_TTV_V3, _TTV_V2]
     default_voice = "JBFqnCBsd6RMkjVDRZzb"
     default_speech_base = "https://api.elevenlabs.io"
 
@@ -144,7 +147,8 @@ class ElevenLabsSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
 
     async def _design(self, request: UnifiedVoiceDesignRequest) -> CreatedVoice:
         p = request.parameters
-        body = {"voice_description": request.description, "model_id": _design_model(request.model)}
+        model = self.backend.extra.get("voice_design_model") or _design_model(request.model)
+        body = {"voice_description": request.description, "model_id": model}
         if p.preview_text:
             body["text"] = p.preview_text
         else:

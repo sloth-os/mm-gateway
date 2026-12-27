@@ -230,8 +230,18 @@ saving configuration. Existing redacted credentials are resolved on the server;
 the browser never receives them. Account pools use the first account with an API
 key. Fetching a list never activates models automatically.
 
+For providers that support voice design, choose **Voice design model** under
+**Audio models**. Pick a built-in ID or enter a custom ID to set
+`extra.voice_design_model`. **Provider default** removes the override. Keep
+the default for MiniMax’s own API and use `minimax-voice-design` only for an
+aggregator that requires it. Clients continue to select an active speech model
+for `POST /v1/voices/designs`. The design choice leaves the audio allowlist and
+alias targets unchanged.
+
 `GET /v1/management/backend-types/{provider_type}/models` returns built-in model
 IDs by supported modality without requiring provider credentials.
+Providers that design voices also return `voice_design_models` alongside
+`models`. An empty list means the provider has no named built-in design model.
 `POST /v1/management/backends/discover-models` accepts a `ManagedBackend` draft
 and returns `data: [{"id": "...", "modalities": ["image"]}]`. Unknown model
 modalities are returned as an empty list, so the operator chooses the appropriate

@@ -208,6 +208,28 @@ def test_builtin_catalog_does_not_construct_provider(admin_client, monkeypatch):
     assert admin_client.get(ROOT + "/backend-types/fake/models", headers=USER).status_code == 401
 
 
+@pytest.mark.parametrize("provider,designs", [
+    ("elevenlabs", ["eleven_ttv_v3", "eleven_multilingual_ttv_v2"]),
+    ("minimax", ["minimax-voice-design"]),
+    ("fish", ["voice-design-1"]),
+    ("dashscope", ["voice-enrollment"]),
+    ("google", []),
+    ("openai", None),
+    ("azure", None),
+])
+def test_catalog_separates_voice_design_choices_from_speech_models(admin_client, provider, designs):
+    response = admin_client.get(f"{ROOT}/backend-types/{provider}/models", headers=ADMIN)
+    assert response.status_code == 200, response.text
+    catalog = response.json()
+    assert catalog["models"]["audio"]
+    assert "voice_design" not in catalog["models"]
+    if designs is None:
+        assert "voice_design_models" not in catalog
+    else:
+        assert catalog["voice_design_models"] == designs
+        assert set(designs).isdisjoint(catalog["models"]["audio"])
+
+
 @respx.mock
 def test_discovery_uses_draft_or_saved_secret_and_pagination_without_saving(admin_client):
     before, _ = config(admin_client)

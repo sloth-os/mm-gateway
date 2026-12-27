@@ -30,6 +30,83 @@ const message = (error: unknown) =>
       ? error.message
       : "Could not load models.";
 
+export function withVoiceDesignModel(extra: Backend["extra"], id?: string) {
+  const next = { ...extra };
+  if (id) next.voice_design_model = id;
+  else delete next.voice_design_model;
+  return next;
+}
+
+function VoiceDesignModelPicker({
+  backend,
+  models,
+  onChange,
+}: {
+  backend: Backend;
+  models: string[];
+  onChange: (backend: Backend) => void;
+}) {
+  // Keep the input open while typing a built-in ID as a prefix. JSON edits replace extra.
+  const [customDraft, setCustomDraft] = useState<Backend["extra"] | null>(null);
+  const configured = backend.extra?.voice_design_model;
+  const model = typeof configured === "string" ? configured : "";
+  const custom =
+    customDraft === backend.extra || (model !== "" && !models.includes(model));
+
+  function choose(id: string, manual = false) {
+    const extra = withVoiceDesignModel(backend.extra, id);
+    setCustomDraft(manual ? extra : null);
+    onChange({ ...backend, extra });
+  }
+
+  return (
+    <>
+      <label className="field">
+        Voice design model
+        <select
+          aria-label="Voice design model"
+          value={custom ? "custom" : model}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (value === "custom") choose("", true);
+            else choose(value);
+          }}
+        >
+          <option value="">Provider default</option>
+          {models.length > 0 && (
+            <optgroup label="Built-in">
+              {models.map((id) => (
+                <option value={id} key={id}>
+                  {id}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          <option value="custom">Custom model ID…</option>
+        </select>
+      </label>
+      {custom && (
+        <label className="field">
+          Custom voice design model ID
+          <input
+            required
+            maxLength={256}
+            pattern="\S+"
+            value={model}
+            onChange={(event) => choose(event.target.value, true)}
+          />
+        </label>
+      )}
+      <p className="field-hint">
+        This model designs new voices. Clients still request an active audio
+        model.
+        {backend.type === "minimax" &&
+          " Use the provider default for MiniMax’s own API. Only select an ID if your aggregator requires one."}
+      </p>
+    </>
+  );
+}
+
 export function BackendModelsEditor({
   api,
   backend,
@@ -203,6 +280,13 @@ export function BackendModelsEditor({
               <p className="field-hint">
                 No built-in models. Add an upstream or manual model below.
               </p>
+            )}
+            {item === "audio" && catalog?.voice_design_models && (
+              <VoiceDesignModelPicker
+                backend={backend}
+                models={catalog.voice_design_models}
+                onChange={onChange}
+              />
             )}
           </fieldset>
         );

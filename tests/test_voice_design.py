@@ -204,12 +204,13 @@ def test_minimax_catalogue_prices_and_lifecycle():
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("model,ttv,preview", [
-    ("eleven_v3", "eleven_ttv_v3", PREVIEW),
-    ("eleven_multilingual_v2", "eleven_multilingual_ttv_v2", None),
+@pytest.mark.parametrize("model,ttv,preview,extra", [
+    ("eleven_v3", "eleven_ttv_v3", PREVIEW, {}),
+    ("eleven_multilingual_v2", "eleven_multilingual_ttv_v2", None, {}),
+    ("eleven_multilingual_v2", "eleven_ttv_v3", None, {"voice_design_model": "eleven_ttv_v3"}),
 ])
-async def test_elevenlabs_design_saves_the_first_preview(respx_mock, model, ttv, preview):
-    p = provider(ElevenLabsProvider)
+async def test_elevenlabs_design_saves_the_first_preview(respx_mock, model, ttv, preview, extra):
+    p = provider(ElevenLabsProvider, **extra)
     designed = respx_mock.post("https://api.elevenlabs.io/v1/text-to-voice/design").mock(
         return_value=httpx.Response(200, json={"text": PREVIEW, "previews": [
             {"audio_base_64": base64.b64encode(MP3).decode(), "generated_voice_id": "gen-1",

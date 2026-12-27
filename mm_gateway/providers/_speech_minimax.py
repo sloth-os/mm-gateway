@@ -57,6 +57,8 @@ def _remote_audio(url: str) -> AudioOutput:
 class MiniMaxSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
     audio_models = ["speech-2.8-hd", "speech-2.8-turbo", "speech-2.6-hd", "speech-2.6-turbo",
                     "speech-02-hd", "speech-02-turbo", "speech-01-hd", "speech-01-turbo"]
+    # An opt-in aggregator ID. The native endpoint takes no model.
+    voice_design_models = ["minimax-voice-design"]
     default_voice = "English_expressive_narrator"
     default_speech_base = "https://api.minimax.io"
 

@@ -21,6 +21,7 @@ from mm_gateway.schemas.api import AudioOutput
 from mm_gateway.schemas.audio import AudioUsage, UnifiedAudioRequest, UnifiedVoiceDesignRequest
 
 _API = "https://dashscope.aliyuncs.com/api/v1"
+_DESIGN_MODEL = "voice-enrollment"
 _QWEN_31 = ("qwen-audio-3.1-tts-plus", "qwen-audio-3.1-tts-flash")
 _SAMPLE_RATES = {8000, 12000, 16000, 22050, 24000, 44100, 48000}
 _OPUS_RATES = {8000, 12000, 16000, 24000, 48000}
@@ -38,6 +39,7 @@ def _primary(language: str) -> str:
 class DashScopeSpeechMixin(SpeechDesignMixin):
     audio_models = [*_QWEN_31, "qwen-audio-3.0-tts-plus", "qwen-audio-3.0-tts-flash",
                     "cosyvoice-v3.5-plus", "cosyvoice-v3.5-flash", "cosyvoice-v3-plus", "cosyvoice-v3-flash"]
+    voice_design_models = [_DESIGN_MODEL]
     # A Qwen-Audio-TTS 3.1 system voice; other models have their own system voices (CosyVoice 3.5 none at all).
     default_voice = "longanhuan_v3.1"
     default_speech_base = _API
@@ -132,7 +134,7 @@ class DashScopeSpeechMixin(SpeechDesignMixin):
                                    "prefix": "gateway"}
         if p.language:
             payload["language_hints"] = [_primary(p.language)]
-        body = {"model": self.backend.extra.get("voice_design_model") or "voice-enrollment", "input": payload,
+        body = {"model": self.backend.extra.get("voice_design_model") or _DESIGN_MODEL, "input": payload,
                 "parameters": {"sample_rate": 24000, "response_format": "wav"}}
         result = (await self._speech_request("services/audio/tts/customization", design=True, json=body)).json()
         output = result.get("output") or {}

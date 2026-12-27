@@ -954,6 +954,11 @@ export interface components {
             models: {
                 [key: string]: string[];
             };
+            /**
+             * Voice Design Models
+             * @description Upstream IDs for extra.voice_design_model. Omitted when voice design is unsupported. An empty list means the provider has no named built-in design model.
+             */
+            voice_design_models?: string[] | null;
         };
         /** BackendModelDiscovery */
         BackendModelDiscovery: {

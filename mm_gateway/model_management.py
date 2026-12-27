@@ -10,11 +10,14 @@ from urllib.parse import urlsplit
 import httpx
 
 from mm_gateway.config import BackendConfig, _valid_model_id
-from mm_gateway.core.base import AudioProvider, ImageProvider, MusicProvider, TranscriptionProvider, VideoProvider
+from mm_gateway.core.base import (
+    AudioProvider, ImageProvider, MusicProvider, TranscriptionProvider, VideoProvider, VoiceDesignProvider,
+)
 from mm_gateway.core.exceptions import GatewayError
 from mm_gateway.providers._http import proxy_kwargs
 from mm_gateway.observability.httplog import backend_event_hooks
 from mm_gateway.observability.logging import get_logger
+from mm_gateway.schemas.management import BackendModelCatalog
 
 log = get_logger("management")
 
@@ -22,7 +25,7 @@ MODALITIES = {"image": ImageProvider, "video": VideoProvider,
               "music": MusicProvider, "audio": AudioProvider, "transcription": TranscriptionProvider}
 
 
-def builtin_models(provider_type: str, provider_factories: dict | None = None) -> dict[str, list[str]]:
+def builtin_model_catalog(provider_type: str, provider_factories: dict | None = None) -> BackendModelCatalog:
     # Reading class metadata does not initialize SDK clients or require credentials.
     from mm_gateway.registry import _PROVIDER_CLASSES
 
@@ -31,8 +34,16 @@ def builtin_models(provider_type: str, provider_factories: dict | None = None) -
     if not class_name and not factory:
         raise GatewayError("Unknown backend type.", code="invalid_config", status_code=422)
     provider = factory.provider_class if factory else getattr(importlib.import_module(f"mm_gateway.providers.{provider_type}"), class_name)
-    return {modality: list(getattr(provider, f"{modality}_models", []))
-            for modality, capability in MODALITIES.items() if issubclass(provider, capability)}
+    return BackendModelCatalog(
+        models={modality: getattr(provider, f"{modality}_models", [])
+                for modality, capability in MODALITIES.items() if issubclass(provider, capability)},
+        voice_design_models=provider.voice_design_models if issubclass(provider, VoiceDesignProvider) else None,
+    )
+
+
+def builtin_models(provider_type: str, provider_factories: dict | None = None) -> dict[str, list[str]]:
+    """Only routable model IDs have a modality for upstream discovery."""
+    return builtin_model_catalog(provider_type, provider_factories).models
 
 
 # Defaults mirror the adapters. Other compatible services can use a base_url
