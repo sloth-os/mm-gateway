@@ -134,7 +134,7 @@ class DashScopeSpeechMixin(SpeechDesignMixin):
                                    "prefix": "gateway"}
         if p.language:
             payload["language_hints"] = [_primary(p.language)]
-        body = {"model": self.backend.extra.get("voice_design_model") or _DESIGN_MODEL, "input": payload,
+        body = {"model": self._voice_design_model(_DESIGN_MODEL), "input": payload,
                 "parameters": {"sample_rate": 24000, "response_format": "wav"}}
         result = (await self._speech_request("services/audio/tts/customization", design=True, json=body)).json()
         output = result.get("output") or {}

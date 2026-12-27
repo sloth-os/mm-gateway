@@ -161,6 +161,8 @@ def test_alias_limits_estimates_and_retirement_use_target(admin_client):
     {"models": {"image": ["gateway-image-pro"]}},
     {"models": {"text": ["text-model"]}},
     {"models": {"audio": ["unsupported-audio"]}},
+    {"models": {"voice_design": ["unsupported-design"]}},
+    {"models": {"voice_design": ["design-only"]}, "model_aliases": {"stable": "design-only"}},
     {"model_aliases": {"auto": "fake-image-1"}},
     {"model_aliases": {"fake-image-1": "fake-video-1"}},
     {"model_aliases": {"gateway-image-pro": "fake-image-1"}},
@@ -228,6 +230,31 @@ def test_catalog_separates_voice_design_choices_from_speech_models(admin_client,
     else:
         assert catalog["voice_design_models"] == designs
         assert set(designs).isdisjoint(catalog["models"]["audio"])
+
+
+def test_voice_design_allowlist_controls_design_without_disabling_speech(admin_client):
+    design = {"input": [{"type": "text", "text": "A gentle, warm and calm narrator."}],
+              "parameters": {"name": "Narrator", "preview_text": "Hello there."}}
+    model = "speech-2.8-hd"
+    for allowed in (["minimax-voice-design"], []):
+        _, headers = config(admin_client)
+        backend = {"name": "speech", "type": "minimax", "api_key": "test",
+                   "models": {"audio": [model], "voice_design": allowed}}
+        saved = admin_client.put(ROOT + "/backends/speech", headers=headers, json=backend)
+        assert saved.status_code == 200, saved.text
+        assert model in public_ids(admin_client)
+        assert "minimax-voice-design" not in public_ids(admin_client)
+        for requested in (model, "auto"):
+            body = {**design, "model": requested}
+            estimate = admin_client.post("/v1/voices/designs/estimate", headers=USER, json=body)
+            assert estimate.status_code == 200, estimate.text
+            assert any(c["admissible"] for c in estimate.json()["candidates"]) == bool(allowed)
+            if not allowed:
+                response = admin_client.post("/v1/voices/designs", headers=USER, json=body)
+                assert response.status_code == 422, response.text
+        estimate = admin_client.post("/v1/audio/estimate", headers=USER,
+                                     json={"model": model, "input": design["input"]})
+        assert estimate.status_code == 200 and estimate.json()["candidates"][0]["admissible"]
 
 
 @respx.mock

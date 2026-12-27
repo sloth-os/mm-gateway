@@ -17,6 +17,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from mm_gateway.config import (BackendConfig, KeyBudget, KeyConfig, ProxyConfig, RoutingProfile, Settings,
                                _cred_api_key, _cred_base_url, _cred_id)
+from mm_gateway.core.base import VoiceDesignProvider
 from mm_gateway.core.exceptions import GatewayError
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.observability.metrics import STORE as METRICS
@@ -311,11 +312,14 @@ class ManagementService:
         backends = []
         for cfg in settings.backends:
             provider = registry.providers.get(cfg.name)
+            models = {m: list(getattr(provider, f"{m}_models", [])) for m in MODALITIES}
+            if isinstance(provider, VoiceDesignProvider) and models["audio"]:
+                selected = provider.voice_design_allowlist
+                models["voice_design"] = provider.voice_design_models if selected is None else selected
             backends.append({"name": cfg.name, "type": cfg.type, "enabled": cfg.enabled,
                              "configured": cfg.configured or (provider is not None and cfg.type in registry.provider_factories), "active": provider is not None,
                              "tags": cfg.tags, "accounts": registry._backend_accounts.get(cfg.name, []),
-                             "models": {m: list(getattr(provider, f"{m}_models", []))
-                                        for m in ("image", "video", "music", "audio", "transcription")}})
+                             "models": models})
         return {"status": "ok", "version": self.app.version,
                 "uptime_seconds": time.monotonic() - self.started_at, "revision": self.revision,
                 "persistent": bool(settings.management_config_path), "metrics_enabled": settings.enable_metrics,

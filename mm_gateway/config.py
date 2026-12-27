@@ -98,7 +98,8 @@ class BackendConfig:
     credentials: list[dict[str, Any]] = field(default_factory=list)
     enabled: bool = True
     # None retains the adapter's defaults. An explicit mapping is an allowlist:
-    # omitted modalities and empty lists have no active models.
+    # omitted modalities and empty lists have no active models. The optional
+    # voice_design list restricts the upstream IDs used by active speech models.
     models: dict[str, list[str]] | None = None
     model_aliases: dict[str, str] = field(default_factory=dict)
 
@@ -107,9 +108,9 @@ class BackendConfig:
             if not isinstance(self.models, dict):
                 raise ValueError("Backend models must be a modality-to-model-list mapping or null.")
             for modality, models in self.models.items():
-                if modality not in {"image", "video", "music", "audio", "transcription"} \
+                if modality not in {"image", "video", "music", "audio", "voice_design", "transcription"} \
                         or not isinstance(models, list):
-                    raise ValueError("Backend models must use image, video, music, audio or transcription model lists.")
+                    raise ValueError("Backend models must use image, video, music, audio, voice_design or transcription lists.")
                 if any(not _valid_model_id(model) for model in models) or len(models) != len(set(models)):
                     raise ValueError("Active model ids must be unique, nonempty and contain no whitespace.")
         if not isinstance(self.model_aliases, dict):
@@ -119,7 +120,9 @@ class BackendConfig:
                 raise ValueError("Model aliases and targets must be nonempty ids; 'auto' is reserved.")
             if alias == target or target in self.model_aliases:
                 raise ValueError("Model aliases must point directly to a model, without alias chains.")
-            if self.models is not None and not any(target in models for models in self.models.values()):
+            if self.models is not None and not any(
+                target in models for kind, models in self.models.items() if kind != "voice_design"
+            ):
                 raise ValueError(f"Alias '{alias}' must target an active model.")
 
     @property

@@ -161,8 +161,16 @@ class VoiceCloneProvider(VoiceProvider):
 
 
 class VoiceDesignProvider(VoiceProvider):
-    # Upstream choices for extra.voice_design_model. Clients route designs by audio model.
+    # Upstream choices for models.voice_design. Clients route designs by audio model.
     voice_design_models: ClassVar[list[str]] = []
+
+    @property
+    def voice_design_allowlist(self) -> list[str] | None:
+        """An empty list disables design. Omission preserves legacy pins and provider defaults."""
+        selected = (self.backend.models or {}).get("voice_design")
+        if selected is None and (pinned := self.backend.extra.get("voice_design_model")):
+            return [pinned]
+        return selected
 
     @abstractmethod
     async def create_voice_design_task(self, request: UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:

@@ -217,7 +217,7 @@ class FishAudioProvider(SpeechDesignMixin, SpeechTaskMixin, FishTranscriptionMix
             body["reference_text"] = p.preview_text
         if p.language:
             body["language"] = p.language
-        model = self.backend.extra.get("voice_design_model") or _DESIGN_MODEL
+        model = self._voice_design_model(_DESIGN_MODEL)
         # Billed once a successful request, whatever the number of candidates; the gateway saves one.
         response = await self._design_client.request("POST", "/v1/voice-design", body=body,
                                                      request_options={"additional_headers": {"model": model}})

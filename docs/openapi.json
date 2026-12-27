@@ -458,7 +458,7 @@
                 "type": "null"
               }
             ],
-            "description": "Upstream IDs for extra.voice_design_model. Omitted when voice design is unsupported. An empty list means the provider has no named built-in design model.",
+            "description": "Upstream IDs for models.voice_design. Omitted when voice design is unsupported. An empty list means the provider has no named built-in design model.",
             "title": "Voice Design Models"
           }
         },
@@ -1454,7 +1454,8 @@
                     "video",
                     "music",
                     "audio",
-                    "transcription"
+                    "transcription",
+                    "voice_design"
                   ]
                 },
                 "type": "object"
@@ -1463,7 +1464,7 @@
                 "type": "null"
               }
             ],
-            "description": "Active model allowlist by modality. Null uses provider defaults; {} disables all models.",
+            "description": "Active model allowlist by modality. Null uses provider defaults. {} disables all models. An optional voice_design list restricts upstream voice design IDs for active audio models.",
             "title": "Models"
           },
           "name": {

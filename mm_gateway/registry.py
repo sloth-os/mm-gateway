@@ -24,7 +24,7 @@ from typing import Any
 
 from mm_gateway.config import BackendConfig, KeyConfig, ProxyConfig, Settings
 from mm_gateway.core.base import (
-    AudioProvider, ImageProvider, MusicProvider, Provider, TranscriptionProvider, VideoProvider,
+    AudioProvider, ImageProvider, MusicProvider, Provider, TranscriptionProvider, VideoProvider, VoiceDesignProvider,
 )
 from mm_gateway.core.exceptions import (
     ForbiddenError,
@@ -308,6 +308,9 @@ class Registry:
                 and extra_transcription not in provider.transcription_models:
             provider.transcription_models = [*provider.transcription_models, extra_transcription]
         if cfg.models is not None:
+            if cfg.models.get("voice_design") and not (provider.supports_audio and isinstance(provider, VoiceDesignProvider)):
+                raise GatewayError(f"Backend '{cfg.name}' does not support voice design models.",
+                                   code="invalid_config", status_code=422)
             for modality in MODALITIES:
                 models = list(cfg.models.get(modality, []))
                 if models and not self._serves_modality(provider, modality):
@@ -320,11 +323,11 @@ class Registry:
         self._aliases = dict(_MODEL_ALIASES)
         self._alias_backends = {}
         custom_aliases = {alias for cfg in self.settings.backends for alias in cfg.model_aliases}
-        for cfg in self.settings.backends:
-            if any(model in self._aliases for models in (cfg.models or {}).values() for model in models):
-                raise GatewayError("Active model IDs must name upstream models, not built-in gateway aliases.",
-                                   code="invalid_config", status_code=422)
-        raw_ids = {model for cfg in self.settings.backends for models in (cfg.models or {}).values() for model in models}
+        raw_ids = {model for cfg in self.settings.backends for modality in MODALITIES
+                   for model in (cfg.models or {}).get(modality, [])}
+        if raw_ids.intersection(self._aliases):
+            raise GatewayError("Active model IDs must name upstream models, not built-in gateway aliases.",
+                               code="invalid_config", status_code=422)
         raw_ids.update(model for provider in self._backends.values()
                        for modality in MODALITIES
                        for model in self._modality_models(provider, modality))

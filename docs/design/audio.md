@@ -318,6 +318,12 @@ key), endpoint (`extra.voice_design_base_url`) and upstream model name
 (`extra.voice_design_model`); a design key alone also creates the backend. The
 key must reach the same upstream account as speech, which speaks the voice.
 
+An explicit `models.voice_design` list takes precedence over `extra.voice_design_model`.
+The adapter uses its usual design ID for the selected speech model if that ID
+is allowed, otherwise the first listed ID. An empty list disables new designs
+for both routing and estimates without affecting speech or cloning. Design IDs
+are upstream options. The public model for a design remains the speech model.
+
 Azure accepts `AZURE_AUDIO_API_KEY`/`AZURE_AUDIO_API_KEYS`,
 `AZURE_AUDIO_REGION`, `AZURE_AUDIO_BASE_URL`, `AZURE_AUDIO_MODEL`, and
 `AZURE_AUDIO_OUTBOUND_PROXY`, creating `azure-audio`. Shared `AZURE_API_KEY` /

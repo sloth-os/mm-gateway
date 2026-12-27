@@ -41,8 +41,9 @@ class ManagedBackend(ManagementModel):
     tags: list[str] = Field(default_factory=list)
     extra: dict[str, Any] = Field(default_factory=dict)
     credentials: list[BackendCredential] = Field(default_factory=list)
-    models: dict[ModelModality, list[ModelId]] | None = Field(
-        default=None, description="Active model allowlist by modality. Null uses provider defaults; {} disables all models.")
+    models: dict[Literal[ModelModality, "voice_design"], list[ModelId]] | None = Field(
+        default=None, description="Active model allowlist by modality. Null uses provider defaults. {} disables all models. "
+                                  "An optional voice_design list restricts upstream voice design IDs for active audio models.")
     model_aliases: dict[ModelId, ModelId] = Field(
         default_factory=dict, description="Public alias to active upstream model id, scoped to this backend.")
 
@@ -59,7 +60,7 @@ class ManagedBackend(ManagementModel):
 class BackendModelCatalog(ManagementModel):
     models: dict[ModelModality, list[str]]
     voice_design_models: list[str] | None = Field(
-        default=None, description="Upstream IDs for extra.voice_design_model. Omitted when voice design is unsupported. "
+        default=None, description="Upstream IDs for models.voice_design. Omitted when voice design is unsupported. "
                                   "An empty list means the provider has no named built-in design model.")
 
 

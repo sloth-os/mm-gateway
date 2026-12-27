@@ -215,7 +215,9 @@ class _Planner:
             return False
         if self.profile.wants_voice_clone and not isinstance(prov, VoiceCloneProvider):
             return False
-        if self.profile.wants_voice_design and not isinstance(prov, VoiceDesignProvider):
+        if self.profile.wants_voice_design and (
+            not isinstance(prov, VoiceDesignProvider) or prov.voice_design_allowlist == []
+        ):
             return False
         if getattr(self.request, "voice_backend", None) not in (None, backend):
             return False

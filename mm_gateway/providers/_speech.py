@@ -301,7 +301,16 @@ class SpeechTaskMixin(_VoiceTaskMixin, VoiceCloneProvider):
 class SpeechDesignMixin(_VoiceTaskMixin, VoiceDesignProvider):
     """Voices designed from a description; ``_design`` runs once, in the background."""
 
+    def _voice_design_model(self, default: str | None = None) -> str | None:
+        """Prefer the speech model's usual design ID when it is enabled."""
+        allowed = self.voice_design_allowlist
+        if allowed is None or default in allowed:
+            return default
+        return allowed[0]
+
     async def create_voice_design_task(self, request: UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:
+        if self.voice_design_allowlist == []:
+            raise ValidationError("Voice design is disabled on this backend.")
         return self._accept_voice(request)
 
     async def _design(self, request: UnifiedVoiceDesignRequest) -> CreatedVoice:

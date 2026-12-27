@@ -53,7 +53,7 @@ import {
 } from "./sdk/management";
 import {
   BackendModelsEditor,
-  withVoiceDesignModel,
+  withoutVoiceDesignPin,
 } from "./BackendModelsEditor";
 import { ConfigurationExample } from "./ConfigurationExample";
 import { PluginStore } from "./PluginStore";
@@ -1904,7 +1904,7 @@ function ResourceEditor({
                           setDraft((current) => ({
                             ...current,
                             type: event.target.value,
-                            extra: withVoiceDesignModel(
+                            extra: withoutVoiceDesignPin(
                               current.extra as Backend["extra"],
                             ),
                             models: null,

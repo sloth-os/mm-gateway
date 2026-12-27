@@ -222,22 +222,29 @@ Restore database access before restarting to avoid losing pending charges.
 
 ### Active models, discovery and aliases
 
-The backend editor shows built-in models for the selected provider, can **List
-models from backend**, and accepts a **Manual model ID** for new releases. Choose
-the model's modality (image, video, music or audio), activate the models you want,
-then save. Upstream discovery reads the draft credentials and Base URL without
-saving configuration. Existing redacted credentials are resolved on the server;
-the browser never receives them. Account pools use the first account with an API
-key. Fetching a list never activates models automatically.
+In the backend editor, check **Use provider defaults** to select all built-in
+models for the provider. Clear it to start with no models selected. Changing an
+individual checkbox switches to an explicit selection and keeps the other
+choices. Save the backend to apply your changes.
 
-Under **Audio models**, providers that support voice design list their built-in
-voice design models directly below the speech models. Select one under **Voice
-design model** or enter a custom ID to set `extra.voice_design_model`.
-**Provider default** removes the override. Keep
-the default for MiniMax’s own API and use `minimax-voice-design` only for an
-aggregator that requires it. Clients continue to select an active speech model
-for `POST /v1/voices/designs`. The design choice leaves the audio allowlist and
-alias targets unchanged.
+Use **List models from backend** to find upstream IDs or choose a **Model
+modality** and enter a **Manual model ID**. Upstream discovery reads the draft
+credentials and Base URL without saving configuration. The server resolves
+existing redacted credentials and keeps them out of the browser. Account pools
+use the first account with an API key. Fetching a list never activates models
+automatically.
+
+Under **Audio models**, check any combination of **Voice design models**.
+Clients use an active speech model for `POST /v1/voices/designs`. The gateway
+uses that speech model’s usual design ID when selected, otherwise the first
+selected ID. Clearing all design IDs disables new voice designs while keeping
+speech available. To add a custom design ID, choose **voice design** in
+**Model modality**. Design IDs stay out of the public model list and aliases.
+
+The editor saves explicit design choices in `models.voice_design`. When this
+list is absent, the gateway honors an existing `extra.voice_design_model` pin
+or uses the provider’s default behavior. Keep the default for MiniMax’s own
+API and explicitly select `minimax-voice-design` for aggregators that require it.
 
 `GET /v1/management/backend-types/{provider_type}/models` returns built-in model
 IDs by supported modality without requiring provider credentials.

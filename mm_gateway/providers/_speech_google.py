@@ -117,7 +117,7 @@ class GoogleSpeechMixin(SpeechDesignMixin):
                                  "prompted": {"input": request.description}}
         if request.parameters.language:
             voice["language_code"] = request.parameters.language
-        if design_model := self.backend.extra.get("voice_design_model"):
+        if design_model := self._voice_design_model():
             voice["model"] = design_model
         created = (await self._speech_request("v1beta/voices", design=True,
                                               json={"store": True, "voice": voice})).json()

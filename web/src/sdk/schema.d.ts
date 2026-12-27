@@ -956,7 +956,7 @@ export interface components {
             };
             /**
              * Voice Design Models
-             * @description Upstream IDs for extra.voice_design_model. Omitted when voice design is unsupported. An empty list means the provider has no named built-in design model.
+             * @description Upstream IDs for models.voice_design. Omitted when voice design is unsupported. An empty list means the provider has no named built-in design model.
              */
             voice_design_models?: string[] | null;
         };
@@ -1339,7 +1339,7 @@ export interface components {
             };
             /**
              * Models
-             * @description Active model allowlist by modality. Null uses provider defaults; {} disables all models.
+             * @description Active model allowlist by modality. Null uses provider defaults. {} disables all models. An optional voice_design list restricts upstream voice design IDs for active audio models.
              */
             models?: {
                 [key: string]: string[];

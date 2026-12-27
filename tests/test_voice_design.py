@@ -31,9 +31,10 @@ DESCRIPTION = "A calm, warm adult narrator with a gentle, steady pace and a clea
 PREVIEW = "Welcome back. Tonight we follow the river north, to where the old mill still turns and the valley opens."
 
 
-def provider(cls, **extra):
+def provider(cls, *, models=None, **extra):
     instance = cls.__new__(cls)
-    Provider.__init__(instance, BackendConfig(name=cls.name, type=cls.name, api_key="provider-secret", extra=extra))
+    Provider.__init__(instance, BackendConfig(name=cls.name, type=cls.name, api_key="provider-secret",
+                                              models=models, extra=extra))
     return instance
 
 
@@ -204,13 +205,19 @@ def test_minimax_catalogue_prices_and_lifecycle():
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("model,ttv,preview,extra", [
+@pytest.mark.parametrize("model,ttv,preview,options", [
     ("eleven_v3", "eleven_ttv_v3", PREVIEW, {}),
     ("eleven_multilingual_v2", "eleven_multilingual_ttv_v2", None, {}),
     ("eleven_multilingual_v2", "eleven_ttv_v3", None, {"voice_design_model": "eleven_ttv_v3"}),
+    ("eleven_multilingual_v2", "eleven_ttv_v3", None,
+     {"models": {"audio": ["eleven_multilingual_v2"], "voice_design": ["eleven_ttv_v3"]}}),
+    ("eleven_multilingual_v2", "eleven_multilingual_ttv_v2", None,
+     {"models": {"audio": ["eleven_multilingual_v2"], "voice_design": ["eleven_ttv_v3", "eleven_multilingual_ttv_v2"]}}),
+    ("eleven_v3", "custom-design", PREVIEW, {"voice_design_model": "old-pin",
+     "models": {"audio": ["eleven_v3"], "voice_design": ["custom-design", "second-design"]}}),
 ])
-async def test_elevenlabs_design_saves_the_first_preview(respx_mock, model, ttv, preview, extra):
-    p = provider(ElevenLabsProvider, **extra)
+async def test_elevenlabs_design_saves_the_first_preview(respx_mock, model, ttv, preview, options):
+    p = provider(ElevenLabsProvider, **options)
     designed = respx_mock.post("https://api.elevenlabs.io/v1/text-to-voice/design").mock(
         return_value=httpx.Response(200, json={"text": PREVIEW, "previews": [
             {"audio_base_64": base64.b64encode(MP3).decode(), "generated_voice_id": "gen-1",
