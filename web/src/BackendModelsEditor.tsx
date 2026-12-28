@@ -121,7 +121,7 @@ export function BackendModelsEditor({
   const chosenModality = kinds.includes(modality)
     ? modality
     : kinds[0] || "image";
-  // Design IDs are upstream choices, never public alias targets.
+  // Design IDs are public for voice design only. Keep them out of speech aliases.
   const activeIds = [
     ...new Set(modalities.flatMap((item) => active[item] || [])),
   ];
@@ -131,8 +131,8 @@ export function BackendModelsEditor({
   function selected(kind: ModelKind): string[] {
     if (kind === "voice_design" && !active.voice_design) {
       // Older configurations may pin one design ID or leave the choice to the provider.
-      if (pin) return [pin];
-      return "audio" in active ? designs || [] : [];
+      if (backend.models && !active.audio?.length) return [];
+      return pin ? [pin] : designs || [];
     }
     return active[kind] || [];
   }
@@ -152,12 +152,22 @@ export function BackendModelsEditor({
 
   function toggle(kind: ModelKind, id: string, enabled: boolean) {
     const current = selected(kind);
-    const next = {
+    const next: Models = {
       ...active,
       [kind]: enabled
         ? [...new Set([...current, id])]
         : current.filter((entry) => entry !== id),
     };
+    // Older allowlists infer design defaults from speech. Preserve the checkboxes
+    // when removing the last speech model or adding the first one.
+    if (
+      kind === "audio" &&
+      (designs?.length || pin) &&
+      !active.voice_design &&
+      Boolean(active.audio?.length) !== Boolean(next.audio?.length)
+    ) {
+      next.voice_design = selected("voice_design");
+    }
     onChange({
       ...backend,
       extra:
@@ -254,9 +264,10 @@ export function BackendModelsEditor({
               <legend>Voice design models</legend>
               {modelOptions("voice_design")}
               <p className="field-hint">
-                Voice design requires an active audio model.
+                Use these IDs with <code>/v1/voices/designs</code>. You can
+                design voices without enabling speech.
                 {backend.type === "minimax" &&
-                  " MiniMax’s own API uses the provider default. Select a specific ID for aggregators that require one."}
+                  " MiniMax omits the upstream model when using provider defaults."}
               </p>
             </fieldset>
           )}

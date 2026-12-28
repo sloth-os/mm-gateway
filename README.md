@@ -459,12 +459,13 @@ ASR), `parameters.preview_text` (read once by the clone and returned as its
 }
 ```
 
-Design a voice from a description with `POST /v1/voices/designs`; no recording
-or consent is involved:
+Design a voice from a description with `POST /v1/voices/designs`. Choose a
+design ID from `GET /v1/models?modality=audio` or a speech model that supports
+design. A backend can serve a design ID without enabling speech.
 
 ```json
 {
-  "model": "speech-2.8-hd",
+  "model": "minimax-voice-design",
   "input": [{"type": "text", "text": "A calm, warm narrator in her forties with a light British accent."}],
   "parameters": {"name": "Narrator", "preview_text": "Welcome back. Tonight we follow the river north."}
 }

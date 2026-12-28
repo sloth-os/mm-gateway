@@ -301,12 +301,15 @@ class SpeechTaskMixin(_VoiceTaskMixin, VoiceCloneProvider):
 class SpeechDesignMixin(_VoiceTaskMixin, VoiceDesignProvider):
     """Voices designed from a description; ``_design`` runs once, in the background."""
 
-    def _voice_design_model(self, default: str | None = None) -> str | None:
-        """Prefer the speech model's usual design ID when it is enabled."""
+    def _voice_design_model(self, requested: str, default: str | None = None) -> str | None:
+        """Honor a named design ID, or map a speech ID to its usual enabled design."""
         allowed = self.voice_design_allowlist
-        if allowed is None or default in allowed:
-            return default
-        return allowed[0]
+        if allowed is None:
+            # Some native APIs (MiniMax, Google) take no model field by default.
+            return requested if default is not None and requested in self.voice_design_models else default
+        if requested in allowed:
+            return requested
+        return default if default in allowed else allowed[0]
 
     async def create_voice_design_task(self, request: UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:
         if self.voice_design_allowlist == []:

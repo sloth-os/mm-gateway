@@ -205,7 +205,7 @@ class MiniMaxSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
     async def _design(self, request: UnifiedVoiceDesignRequest) -> CreatedVoice:
         body = {"prompt": request.description, "preview_text": request.parameters.preview_text}
         # An aggregator routes voice design by a model name of its own; MiniMax's API takes none.
-        if design_model := self._voice_design_model():
+        if design_model := self._voice_design_model(request.model):
             body["model"] = design_model
         result = _result(await self._speech_request("v1/voice_design", design=True, json=body))
         native_id = result.get("voice_id")

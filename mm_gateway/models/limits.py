@@ -1516,6 +1516,20 @@ _LIMITS["s1"] = replace(_fish_speech, deprecated_on="2026-10-08", retired_on="20
     notes="S1: 13 languages, (parenthesis) emotion tags, no multi-speaker dialogue. " + _fish_speech.notes,
     source_urls=(*_FISH_SPEECH_DOCS, "https://docs.fish.audio/developer-guide/models-pricing/deprecations"))
 
+# Named design models accept a description independently of a speech model.
+for _model, _docs in (
+    ("minimax-voice-design", _MINIMAX_SPEECH_DOCS),
+    ("eleven_ttv_v3", _eleven_speech.source_urls),
+    ("eleven_multilingual_ttv_v2", _eleven_speech.source_urls),
+    ("voice-enrollment", _MODEL_STUDIO_SPEECH_DOCS),
+    ("voice-design-1", _FISH_SPEECH_DOCS),
+):
+    _LIMITS[_model] = ModelLimits(
+        modality="audio", input_modalities=(_TEXT,), supports_voice_design=True,
+        supports_voice_cloning=False, supports_preview_text=True, source_urls=_docs,
+        notes="Voice design only. Use POST /v1/voices/designs.",
+    )
+
 
 # --------------------------------------------------------------------------- #
 # Transcription (speech-to-text), checked against the official docs on 2026-12-17

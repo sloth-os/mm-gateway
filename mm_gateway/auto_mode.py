@@ -286,7 +286,8 @@ class _Planner:
             if not self.tag_ok(name):
                 continue
             tags = self.registry.tags_of(name)
-            for m_index, model in enumerate(self.registry.models_of(name, self.modality)):
+            models = self.registry.models_of(name, self.modality, include_designs=self.profile.wants_voice_design)
+            for m_index, model in enumerate(models):
                 if exclude_model is not None and model == exclude_model:
                     continue
                 limits = self.catalog.limits_for(model, self.modality)
@@ -345,7 +346,8 @@ def plan_route(
         plan.candidates = planner.auto_candidates(backend_name, None)
     else:
         real_model, backends = registry.backends_serving(
-            request.model, key, modality=modality, backend_name=backend_name)
+            request.model, key, modality=modality, backend_name=backend_name,
+            include_designs=planner.profile.wants_voice_design)
         if modality in _STRICT_MODALITIES:
             backends = [name for name in backends if any(
                 planner.audio_candidate_ok(name, account, prov, real_model)

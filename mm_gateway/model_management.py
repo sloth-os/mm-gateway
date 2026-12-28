@@ -42,7 +42,7 @@ def builtin_model_catalog(provider_type: str, provider_factories: dict | None = 
 
 
 def builtin_models(provider_type: str, provider_factories: dict | None = None) -> dict[str, list[str]]:
-    """Only routable model IDs have a modality for upstream discovery."""
+    """Design IDs are grouped separately from speech in the backend editor."""
     return builtin_model_catalog(provider_type, provider_factories).models
 
 

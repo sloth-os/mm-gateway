@@ -99,7 +99,7 @@ class BackendConfig:
     enabled: bool = True
     # None retains the adapter's defaults. An explicit mapping is an allowlist:
     # omitted modalities and empty lists have no active models. The optional
-    # voice_design list restricts the upstream IDs used by active speech models.
+    # voice_design list enables named voice designs independently of speech.
     models: dict[str, list[str]] | None = None
     model_aliases: dict[str, str] = field(default_factory=dict)
 

@@ -261,9 +261,11 @@ _PRICES["doubao-seedream-5.5"] = _PRICES["doubao-seedream-5-5-261028"]
 # designed voice $3, both charged when the voice is first used for synthesis (preview text is billed separately at
 # speech rates). speech-01 has no published price.
 _MINIMAX_PRICING = ("https://platform.minimax.io/docs/pricing/overview",)
+_PRICES["minimax-voice-design"] = ModelPrice(per_design=3.0, as_of="2026-12-14", source_urls=_MINIMAX_PRICING)
 for _model, _per_million in (("speech-2.8-hd", 100.0), ("speech-2.8-turbo", 60.0), ("speech-2.6-hd", 100.0),
                              ("speech-2.6-turbo", 60.0), ("speech-02-hd", 100.0), ("speech-02-turbo", 60.0)):
-    _PRICES[_model] = ModelPrice(per_character=_per_million / 1_000_000, per_clone=1.5, per_design=3.0,
+    _PRICES[_model] = ModelPrice(per_character=_per_million / 1_000_000, per_clone=1.5,
+                                 per_design=_PRICES["minimax-voice-design"].per_design,
                                  as_of="2026-12-14", source_urls=_MINIMAX_PRICING)
 # The ctaigw aggregator's names for speech-2.8 (models/limits.py has the same aliases).
 for _model in ("speech-2.8-hd", "speech-2.8-turbo"):
@@ -272,9 +274,11 @@ for _model in ("speech-2.8-hd", "speech-2.8-turbo"):
 # voice design $0.01 a successful request. The price list bills no voice model creation (POST /model), so a clone
 # costs nothing and a designed voice its design request (checked 2026-12-14).
 _FISH_PRICING = ("https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits",)
+_PRICES["voice-design-1"] = ModelPrice(per_design=0.01, as_of="2026-12-14", source_urls=_FISH_PRICING)
 for _model, _per_million in (("s3-pro", 15.0), ("s3-pro-free", 0.0), ("drama-3", 50.0), ("s2.1-pro", 15.0),
                              ("s2-pro", 15.0), ("s1", 15.0)):
-    _PRICES[_model] = ModelPrice(per_utf8_byte=_per_million / 1_000_000, per_clone=0.0, per_design=0.01,
+    _PRICES[_model] = ModelPrice(per_utf8_byte=_per_million / 1_000_000, per_clone=0.0,
+                                 per_design=_PRICES["voice-design-1"].per_design,
                                  as_of="2026-12-14", source_urls=_FISH_PRICING)
 
 

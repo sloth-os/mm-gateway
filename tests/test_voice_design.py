@@ -207,6 +207,9 @@ def test_minimax_catalogue_prices_and_lifecycle():
 
 @pytest.mark.parametrize("model,ttv,preview,options", [
     ("eleven_v3", "eleven_ttv_v3", PREVIEW, {}),
+    ("eleven_ttv_v3", "eleven_ttv_v3", PREVIEW, {}),
+    ("eleven_ttv_v3", "eleven_ttv_v3", None,
+     {"models": {"voice_design": ["eleven_multilingual_ttv_v2", "eleven_ttv_v3"]}}),
     ("eleven_multilingual_v2", "eleven_multilingual_ttv_v2", None, {}),
     ("eleven_multilingual_v2", "eleven_ttv_v3", None, {"voice_design_model": "eleven_ttv_v3"}),
     ("eleven_multilingual_v2", "eleven_ttv_v3", None,
@@ -584,15 +587,16 @@ async def test_dashscope_speech_returns_or_downloads_the_audio_url(respx_mock, d
     assert result.usage.input_characters == 5
 
 
-async def test_dashscope_design_binds_the_voice_to_its_model(respx_mock):
+@pytest.mark.parametrize("model", ["cosyvoice-v3.5-plus", "voice-enrollment"])
+async def test_dashscope_design_binds_the_voice_to_its_model(respx_mock, model):
     p = _dashscope(audio_base_url="https://ws-1.cn-beijing.maas.aliyuncs.com")
+    p.audio_models = ["cosyvoice-v3.5-plus"]
     route = respx_mock.post("https://ws-1.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/customization").mock(
         return_value=httpx.Response(200, json={"output": {
             "voice_id": "cosyvoice-v3.5-plus-vd-gateway-1", "target_model": "cosyvoice-v3.5-plus",
             "preview_audio": {"data": base64.b64encode(_wav()).decode(), "sample_rate": 24000,
                               "response_format": "wav"}}, "usage": {"count": 1}}))
-    task = await p.create_voice_design_task(design("cosyvoice-v3.5-plus", preview_text="Good evening and welcome.",
-                                                   language="en-US"))
+    task = await p.create_voice_design_task(design(model, preview_text="Good evening and welcome.", language="en-US"))
     result = await p.get_voice_task(task.task_id)
     assert result.status == "succeeded", result.error
     assert json.loads(route.calls[0].request.content) == {

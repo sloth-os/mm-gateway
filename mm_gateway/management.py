@@ -313,9 +313,8 @@ class ManagementService:
         for cfg in settings.backends:
             provider = registry.providers.get(cfg.name)
             models = {m: list(getattr(provider, f"{m}_models", [])) for m in MODALITIES}
-            if isinstance(provider, VoiceDesignProvider) and models["audio"]:
-                selected = provider.voice_design_allowlist
-                models["voice_design"] = provider.voice_design_models if selected is None else selected
+            if isinstance(provider, VoiceDesignProvider):
+                models["voice_design"] = provider.active_voice_design_models
             backends.append({"name": cfg.name, "type": cfg.type, "enabled": cfg.enabled,
                              "configured": cfg.configured or (provider is not None and cfg.type in registry.provider_factories), "active": provider is not None,
                              "tags": cfg.tags, "accounts": registry._backend_accounts.get(cfg.name, []),
@@ -345,6 +344,9 @@ class ManagementService:
             for modality in MODALITIES:
                 for model in getattr(provider, f"{modality}_models", (backend.models or {}).get(modality, [])):
                     yield "model", model, modality
+            if isinstance(provider, VoiceDesignProvider):
+                for model in provider.active_voice_design_models:
+                    yield "model", model, "audio"
         for modality in (*MODALITIES, "voice"):
             yield "modality", modality, ""
         for profile in state.settings.routing_profiles:

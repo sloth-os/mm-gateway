@@ -152,9 +152,17 @@ voice resource has `kind: "designed"` and a `preview` of itself (left out of
 bound to its backend and credential account. Where several previews come back
 (ElevenLabs), the first one is saved as the voice.
 
+Named design models appear in `GET /v1/models?modality=audio`. Clients can
+request a design ID directly, even if the backend has no active speech model.
+The same ID works for design estimates. Speech synthesis and cloning use the
+separate speech list. DashScope requires a speech target when creating a voice.
+When a client requests `voice-enrollment` directly, the gateway chooses the
+first enabled speech model or, if none is enabled, `qwen-audio-3.1-tts-plus`.
+This choice leaves the backend’s speech settings unchanged.
+
 | Adapter | Design call | Request | Voice and preview |
 |---|---|---|---|
-| MiniMax | `POST /v1/voice_design` | `prompt` (the description), `preview_text` (required, up to 500 characters); `model` only when `extra.voice_design_model` names an aggregator's | `voice_id` (`ttv-voice-...`) for every speech model; hex `trial_audio`. $3 a voice on first use; preview text billed as speech. |
+| MiniMax | `POST /v1/voice_design` | `prompt` (the description), `preview_text` (required, up to 500 characters), and `model` when an aggregator ID is explicitly configured | `voice_id` (`ttv-voice-...`) for every speech model. Hex `trial_audio`. $3 a voice on first use, with preview text billed as speech. |
 | ElevenLabs | `POST /v1/text-to-voice/design`, then `POST /v1/text-to-voice` | `voice_description` (20–1,000 characters), `model_id` (defaults to `eleven_ttv_v3` for Eleven v3/v4 targets, else `eleven_multilingual_ttv_v2`, overridable with `extra.voice_design_model`), `text` (100–1,000) or `auto_generate_text` | A library voice for every model; base64 preview (MP3). Billed by preview characters. |
 | Google | `POST /v1beta/voices` | `store: true`, `type: "prompted"`, `display_name`, `prompted.input`, optional `language_code`; no preview text | A stored `voice_...` id for both Gemini 3.8 TTS models (200 a project, a year without use); a WAV `sample_audio`. |
 | DashScope | `POST /api/v1/services/audio/tts/customization` | `model: "voice-enrollment"`, `action: "create_voice"`, `target_model`, `voice_prompt` (up to 500 characters), `preview_text` (15–200), `prefix`, optional `language_hints` (zh/en) | A voice bound to its `target_model`: speech with it routes only to that model. Base64 WAV preview. 1,000 voices an account; creation is free. |
@@ -319,10 +327,10 @@ key), endpoint (`extra.voice_design_base_url`) and upstream model name
 key must reach the same upstream account as speech, which speaks the voice.
 
 An explicit `models.voice_design` list takes precedence over `extra.voice_design_model`.
-The adapter uses its usual design ID for the selected speech model if that ID
-is allowed, otherwise the first listed ID. An empty list disables new designs
-for both routing and estimates without affecting speech or cloning. Design IDs
-are upstream options. The public model for a design remains the speech model.
+Clients can still request an enabled speech model for a design. The adapter
+uses that model’s usual design ID if allowed, otherwise the first listed ID.
+An empty list disables new designs for routing and estimates without affecting
+speech or cloning.
 
 Azure accepts `AZURE_AUDIO_API_KEY`/`AZURE_AUDIO_API_KEYS`,
 `AZURE_AUDIO_REGION`, `AZURE_AUDIO_BASE_URL`, `AZURE_AUDIO_MODEL`, and

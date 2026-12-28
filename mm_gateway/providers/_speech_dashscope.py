@@ -128,13 +128,17 @@ class DashScopeSpeechMixin(SpeechDesignMixin):
 
     async def _design(self, request: UnifiedVoiceDesignRequest) -> CreatedVoice:
         p = request.parameters
-        payload: dict[str, Any] = {"action": "create_voice", "target_model": request.model,
+        # The enrollment ID selects the design API. Its target must still be a speech model.
+        target = request.model
+        if target in self.active_voice_design_models:
+            target = self.audio_models[0] if self.audio_models else _QWEN_31[0]
+        payload: dict[str, Any] = {"action": "create_voice", "target_model": target,
                                    "voice_prompt": request.description, "preview_text": p.preview_text,
                                    # Voice ids read {target_model}-vd-{prefix}-{unique}: alphanumeric, up to 10.
                                    "prefix": "gateway"}
         if p.language:
             payload["language_hints"] = [_primary(p.language)]
-        body = {"model": self._voice_design_model(_DESIGN_MODEL), "input": payload,
+        body = {"model": self._voice_design_model(request.model, _DESIGN_MODEL), "input": payload,
                 "parameters": {"sample_rate": 24000, "response_format": "wav"}}
         result = (await self._speech_request("services/audio/tts/customization", design=True, json=body)).json()
         output = result.get("output") or {}
@@ -146,4 +150,4 @@ class DashScopeSpeechMixin(SpeechDesignMixin):
                                     sample_rate_hz=sample.get("sample_rate"))
         # The voice is bound to the model it was designed for: only that model can speak it.
         return CreatedVoice(output.get("voice_id"), preview=preview,
-                            voice_model=output.get("target_model") or request.model)
+                            voice_model=output.get("target_model") or target)

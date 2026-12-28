@@ -147,7 +147,7 @@ class ElevenLabsSpeechMixin(SpeechDesignMixin, SpeechTaskMixin):
 
     async def _design(self, request: UnifiedVoiceDesignRequest) -> CreatedVoice:
         p = request.parameters
-        model = self._voice_design_model(_design_model(request.model))
+        model = self._voice_design_model(request.model, _design_model(request.model))
         body = {"voice_description": request.description, "model_id": model}
         if p.preview_text:
             body["text"] = p.preview_text

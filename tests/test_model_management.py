@@ -3,6 +3,7 @@
 import copy
 import dataclasses
 import json
+import time
 
 import httpx
 import pytest
@@ -243,7 +244,7 @@ def test_voice_design_allowlist_controls_design_without_disabling_speech(admin_c
         saved = admin_client.put(ROOT + "/backends/speech", headers=headers, json=backend)
         assert saved.status_code == 200, saved.text
         assert model in public_ids(admin_client)
-        assert "minimax-voice-design" not in public_ids(admin_client)
+        assert ("minimax-voice-design" in public_ids(admin_client)) == bool(allowed)
         for requested in (model, "auto"):
             body = {**design, "model": requested}
             estimate = admin_client.post("/v1/voices/designs/estimate", headers=USER, json=body)
@@ -255,6 +256,55 @@ def test_voice_design_allowlist_controls_design_without_disabling_speech(admin_c
         estimate = admin_client.post("/v1/audio/estimate", headers=USER,
                                      json={"model": model, "input": design["input"]})
         assert estimate.status_code == 200 and estimate.json()["candidates"][0]["admissible"]
+
+
+@respx.mock
+def test_design_only_backend_is_visible_and_routable_to_existing_keys(admin_client):
+    model = "minimax-voice-design"
+    before = admin_client.get("/v1/models", headers=USER)
+    _, headers = config(admin_client)
+    backend = {"name": "design-only", "type": "minimax", "api_key": "test",
+               "models": {"audio": [], "voice_design": [model]}}
+    saved = admin_client.put(ROOT + "/backends/design-only", headers=headers, json=backend)
+    assert saved.status_code == 200, saved.text
+    status = admin_client.get(ROOT + "/status", headers=ADMIN).json()
+    live = next(item for item in status["backends"] if item["name"] == "design-only")
+    assert live["models"]["voice_design"] == [model]
+    assert sum(map(len, live["models"].values())) == 1
+    refreshed = admin_client.get("/v1/models", headers={**USER, "If-None-Match": before.headers["etag"]})
+    assert refreshed.status_code == 200 and model in {m["id"] for m in refreshed.json()["data"]}
+    assert admin_client.get("/v1/models?modality=audio", headers=USER).json()["data"] == [
+        {"id": model, "object": "model", "modality": "audio"}]
+    limits = admin_client.get("/v1/models/limits?modality=audio", headers=USER).json()["data"][0]
+    assert limits["id"] == model and limits["limits"]["supports_voice_design"]
+    assert not limits["limits"]["supports_voice_cloning"]
+
+    _, headers = config(admin_client)
+    key = {"id": "limited", "key": "limited-token", "allow_backends": ["fake"]}
+    assert admin_client.put(ROOT + "/keys/limited", headers=headers, json=key).status_code == 200
+    limited = {"Authorization": "Bearer limited-token"}
+    assert not admin_client.get("/v1/models?modality=audio", headers=limited).json()["data"]
+    body = {"model": model, "input": [{"type": "text", "text": "A warm and calm narrator."}],
+            "parameters": {"name": "Narrator", "preview_text": "Welcome back."}}
+    assert admin_client.post("/v1/voices/designs", headers=limited, json=body).status_code == 404
+    for requested in (model, "auto"):
+        estimate = admin_client.post("/v1/voices/designs/estimate", headers=USER, json={**body, "model": requested})
+        assert estimate.status_code == 200, estimate.text
+        assert [c["model"] for c in estimate.json()["candidates"] if c["admissible"]] == [model]
+        speech = admin_client.post("/v1/audio", headers=USER, json={"model": requested, "input": body["input"]})
+        assert speech.status_code in (404, 422), speech.text
+
+    upstream = respx.post("https://api.minimax.io/v1/voice_design").mock(return_value=httpx.Response(
+        200, json={"voice_id": "ttv-narrator", "base_resp": {"status_code": 0}}))
+    response = admin_client.post("/v1/voices/designs", headers=USER, json=body)
+    assert response.status_code == 202 and response.json()["model"] == model, response.text
+    for _ in range(100):
+        voice = admin_client.get(response.headers["location"], headers=USER).json()
+        if voice["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.01)
+    assert voice["status"] == "succeeded", voice
+    assert upstream.call_count == 1 and json.loads(upstream.calls[0].request.content)["model"] == model
 
 
 @respx.mock

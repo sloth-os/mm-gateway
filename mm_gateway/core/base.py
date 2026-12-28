@@ -161,7 +161,7 @@ class VoiceCloneProvider(VoiceProvider):
 
 
 class VoiceDesignProvider(VoiceProvider):
-    # Upstream choices for models.voice_design. Clients route designs by audio model.
+    # Named audio models for /v1/voices/designs, separate from speech and cloning.
     voice_design_models: ClassVar[list[str]] = []
 
     @property
@@ -171,6 +171,18 @@ class VoiceDesignProvider(VoiceProvider):
         if selected is None and (pinned := self.backend.extra.get("voice_design_model")):
             return [pinned]
         return selected
+
+    @property
+    def active_voice_design_models(self) -> list[str]:
+        """An explicit design selection works even on a backend with no speech models."""
+        if not self.supports_audio:
+            return []
+        models = self.backend.models
+        if models is not None and "voice_design" not in models and not models.get("audio"):
+            # Older allowlists with no audio (including {}) have all audio services off.
+            return []
+        selected = self.voice_design_allowlist
+        return self.voice_design_models if selected is None else selected
 
     @abstractmethod
     async def create_voice_design_task(self, request: UnifiedVoiceDesignRequest) -> UnifiedVoiceTask:

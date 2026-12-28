@@ -38,6 +38,7 @@ from mm_gateway.models.catalog import Catalog, parse_overrides
 from mm_gateway.observability.logging import get_logger
 from mm_gateway.observability.resources import ResourceActivity
 from mm_gateway.observability.selection import STORE as SELECTION_STORE
+from mm_gateway.schemas.audio import UnifiedVoiceDesignRequest
 import mm_gateway.router as router
 
 log = get_logger("registry")
@@ -317,20 +318,21 @@ class Registry:
                     raise GatewayError(f"Backend '{cfg.name}' does not support {modality} models.",
                                        code="invalid_config", status_code=422)
                 setattr(provider, f"{modality}_models", models)
+        if isinstance(provider, VoiceDesignProvider):
+            self.catalog.register_voice_design_models(provider.active_voice_design_models)
 
     def _build_aliases(self) -> None:
         """Keep custom aliases tied to their named backend, including disabled ones."""
         self._aliases = dict(_MODEL_ALIASES)
         self._alias_backends = {}
         custom_aliases = {alias for cfg in self.settings.backends for alias in cfg.model_aliases}
-        raw_ids = {model for cfg in self.settings.backends for modality in MODALITIES
-                   for model in (cfg.models or {}).get(modality, [])}
+        raw_ids = {model for cfg in self.settings.backends for models in (cfg.models or {}).values() for model in models}
         if raw_ids.intersection(self._aliases):
             raise GatewayError("Active model IDs must name upstream models, not built-in gateway aliases.",
                                code="invalid_config", status_code=422)
         raw_ids.update(model for provider in self._backends.values()
                        for modality in MODALITIES
-                       for model in self._modality_models(provider, modality))
+                       for model in self._modality_models(provider, modality, include_designs=True))
         for cfg in self.settings.backends:
             for alias, target in cfg.model_aliases.items():
                 if alias in self._aliases or alias in raw_ids:
@@ -414,11 +416,14 @@ class Registry:
                 allowed.append(domain)
         return allowed
 
-    def _modality_models(self, prov: Provider, modality: str) -> list[str]:
+    def _modality_models(self, prov: Provider, modality: str, *, include_designs: bool = False) -> list[str]:
         if modality == "transcription":
             # Providers made before transcription existed (a plugin's, say) have no such list.
             return getattr(prov, "transcription_models", [])
         if modality == "audio":
+            # Clients discover design IDs as audio. Only design requests may route to them.
+            if include_designs and isinstance(prov, VoiceDesignProvider):
+                return list(dict.fromkeys([*prov.audio_models, *prov.active_voice_design_models]))
             return prov.audio_models
         if modality == "image":
             return prov.image_models
@@ -447,7 +452,7 @@ class Registry:
                 models.append({"id": m, "provider": name, "modality": "image"})
             for m in prov.video_models:
                 models.append({"id": m, "provider": name, "modality": "video"})
-            for m in prov.audio_models:
+            for m in self._modality_models(prov, "audio", include_designs=True):
                 models.append({"id": m, "provider": name, "modality": "audio"})
             for m in prov.music_models:
                 models.append({"id": m, "provider": name, "modality": "music"})
@@ -547,7 +552,9 @@ class Registry:
         if key and not usable:
             raise ForbiddenError(f"API key '{key.id}' is not allowed to use any backend.")
 
-        real_model, candidates = self.backends_serving(model, key, modality=modality, backend_name=backend_name)
+        real_model, candidates = self.backends_serving(
+            model, key, modality=modality, backend_name=backend_name,
+            include_designs=isinstance(request, UnifiedVoiceDesignRequest))
 
         chosen: str | None = None
         if backend_name and backend_name in candidates:
@@ -631,7 +638,8 @@ class Registry:
                 continue
             default_backend_rank = 0 if name == default_backend else 1
             default_tag_rank = 0 if (default_tag and default_tag in cfg_tags) else 1
-            for m_index, model in enumerate(self._modality_models(prov, modality)):
+            models = self._modality_models(prov, modality, include_designs=profile.wants_voice_design)
+            for m_index, model in enumerate(models):
                 limits = self.catalog.limits_for(model, modality)
                 if limits.lifecycle(self.catalog.today()) == "retired":
                     continue
@@ -724,7 +732,8 @@ class Registry:
                 continue
             default_backend_rank = 0 if name == default_backend else 1
             default_tag_rank = 0 if (default_tag and default_tag in cfg_tags) else 1
-            for m_index, model in enumerate(self._modality_models(prov, modality)):
+            models = self._modality_models(prov, modality, include_designs=profile.wants_voice_design)
+            for m_index, model in enumerate(models):
                 limits = self.catalog.limits_for(model, modality)
                 if limits.lifecycle(self.catalog.today()) == "retired":
                     continue
@@ -788,7 +797,7 @@ class Registry:
             return self._aliases[model]
         # A slash may be part of a native upstream id (e.g. OpenRouter).
         # An explicitly advertised id takes precedence over legacy type/id syntax.
-        if any(model in self._modality_models(self._backends[name], modality)
+        if any(model in self._modality_models(self._backends[name], modality, include_designs=True)
                for name in usable for modality in MODALITIES):
             return None, model
         if "/" in model:
@@ -798,7 +807,7 @@ class Registry:
         return None, model
 
     def backends_serving(self, model: str, key: KeyConfig | None, *, modality: str,
-                         backend_name: str | None = None) -> tuple[str, list[str]]:
+                         backend_name: str | None = None, include_designs: bool = False) -> tuple[str, list[str]]:
         """``(real model, usable backends serving it)`` in :meth:`resolve`'s preference order.
 
         Same ``serves`` rule as :meth:`resolve` (explicit backend pin, modality
@@ -819,15 +828,18 @@ class Registry:
                 return False
             if alias_type and self._configs[name].type != alias_type:
                 return False
+            known = self._modality_models(prov, modality, include_designs=include_designs)
             # Explicit allowlists are authoritative, even for aliases, empty
             # lists, dynamic adapters and explicit backend pins.
             if self._configs[name].models is not None:
-                return self._serves_modality(prov, modality) and real_model in self._modality_models(prov, modality)
+                return self._serves_modality(prov, modality) and real_model in known
+            if modality == "audio" and isinstance(prov, VoiceDesignProvider) \
+                    and real_model in prov.active_voice_design_models and real_model not in known:
+                return False
             if backend_name and name == backend_name:
                 return True
             if not self._serves_modality(prov, modality):
                 return False
-            known = self._modality_models(prov, modality)
             return real_model in known or alias_type == self._configs[name].type or not known
 
         candidates = [n for n in usable if serves(n)]
@@ -857,8 +869,8 @@ class Registry:
             usable = [backend_name]
         return [n for n in usable if self._serves_modality(self._backends[n], modality)]
 
-    def models_of(self, backend: str, modality: str) -> list[str]:
-        return list(self._modality_models(self._backends[backend], modality))
+    def models_of(self, backend: str, modality: str, *, include_designs: bool = False) -> list[str]:
+        return list(self._modality_models(self._backends[backend], modality, include_designs=include_designs))
 
     def tags_of(self, backend: str) -> list[str]:
         cfg = self._configs.get(backend)

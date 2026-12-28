@@ -663,6 +663,46 @@ test("provider defaults select and clear all built-ins, including voice design",
   await expect(card).toHaveCount(0);
 });
 
+test("a MiniMax design-only backend serves an existing generation key", async ({
+  page,
+  request,
+}) => {
+  await connect(page);
+  const headers = { Authorization: "Bearer browser-generation" };
+  const models = async () =>
+    (await (await request.get("v1/models?modality=audio", { headers })).json())
+      .data;
+  const design = "minimax-voice-design";
+  const entry = { id: design, object: "model", modality: "audio" };
+  expect(await models()).not.toContainEqual(entry);
+  await page.getByRole("button", { name: "Backends", exact: true }).click();
+  await page.getByRole("button", { name: "Add backend" }).click();
+  await page.getByLabel("Backend name", { exact: true }).fill("design-only");
+  await page.getByLabel("Provider API key", { exact: true }).fill("test-key");
+  await page.getByLabel("Provider type").selectOption("minimax");
+  const choice = page.getByLabel(`Activate voice design model ${design}`);
+  await expect(choice).toBeChecked();
+  await page.getByLabel("Use provider defaults").uncheck();
+  await choice.check();
+  await expect(page.locator(".model-options input:checked")).toHaveCount(1);
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  const card = page.locator(".resource-card").filter({
+    has: page.getByRole("heading", { name: "design-only", exact: true }),
+  });
+  await expect(card).toContainText("Active models 1");
+  expect(await models()).toContainEqual(entry);
+  await card.getByRole("button", { name: "Configure" }).click();
+  await expect(choice).toBeChecked();
+  await expect(page.locator(".model-options input:checked")).toHaveCount(1);
+  await choice.uncheck();
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(card).toContainText("Active models 0");
+  expect(await models()).not.toContainEqual(entry);
+  await card.getByRole("button", { name: "Delete design-only" }).click();
+  await page.getByRole("button", { name: "Delete resource" }).click();
+  await expect(card).toHaveCount(0);
+});
+
 test("voice design handles legacy pins, manual IDs and provider changes", async ({
   page,
 }) => {

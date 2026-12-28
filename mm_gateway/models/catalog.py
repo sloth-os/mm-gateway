@@ -94,7 +94,12 @@ class Catalog:
         self._overrides = dict(overrides or {})
         self._limits = builtin_limits()
         self._prices = builtin_prices()
+        self._voice_design_models: set[str] = set()
         self._today = today
+
+    def register_voice_design_models(self, models: list[str]) -> None:
+        """Manual design IDs declare their capability even without a built-in catalogue entry."""
+        self._voice_design_models.update(models)
 
     def today(self) -> date:
         return self._today()
@@ -109,6 +114,8 @@ class Catalog:
         """Built-in limits (or the permissive default) with the operator's overrides applied."""
         override = self._override(model, modality)
         base = limits_for(override.same_as if override and override.same_as else model, modality)
+        if modality == "audio" and model in self._voice_design_models and base.supports_voice_design is None:
+            base = dataclasses.replace(base, supports_voice_design=True, supports_voice_cloning=False)
         if override is None or not override.fields:
             return base
         return dataclasses.replace(base, **override.fields)

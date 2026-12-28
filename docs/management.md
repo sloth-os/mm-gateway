@@ -235,11 +235,16 @@ use the first account with an API key. Fetching a list never activates models
 automatically.
 
 Under **Audio models**, check any combination of **Voice design models**.
-Clients use an active speech model for `POST /v1/voices/designs`. The gateway
-uses that speech model’s usual design ID when selected, otherwise the first
-selected ID. Clearing all design IDs disables new voice designs while keeping
-speech available. To add a custom design ID, choose **voice design** in
-**Model modality**. Design IDs stay out of the public model list and aliases.
+For a design-only MiniMax backend, clear **Use provider defaults** and check
+only `minimax-voice-design`. Once saved, the card shows **Active models 1**.
+Existing keys with access to the backend can find that ID in
+`GET /v1/models?modality=audio` and use it with `POST /v1/voices/designs` and
+`POST /v1/voices/designs/estimate`. Speech synthesis requires a separately
+enabled speech model on the same backend. Clearing all design IDs disables
+new designs while keeping selected speech models available.
+
+To add a custom design ID, choose **voice design** in **Model modality**.
+Design IDs are excluded from speech alias targets.
 
 The editor saves explicit design choices in `models.voice_design`. When this
 list is absent, the gateway honors an existing `extra.voice_design_model` pin
